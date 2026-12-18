@@ -495,6 +495,12 @@ export function Application({ value, change }: Props) {
       </p>
       <div className={s.scene}>
         <Model step={step} armed={armed} drag={step === 3 ? drag : undefined} />
+        {step >= 4 && (
+          <span className={s.distance}>
+            <span className="sr-only">Abstand zum Modellrand </span>
+            ca. 1 mm
+          </span>
+        )}
         {armed && (
           <div className={s.targets}>
             {[1, 2, 3].map((n) => (

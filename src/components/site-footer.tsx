@@ -10,6 +10,7 @@ const footerLinks = [
   { label: "Zertifikat prüfen", href: "/zertifikat/pruefen" },
   { label: "Häufige Fragen", href: "/fragen" },
   { label: "Einblick ins Dashboard", href: "/#lernplattform" },
+  { label: "Kooperationen", href: "/kooperationen" },
   { label: "Teilnehmer-Login", href: "/login" },
 ] as const;
 

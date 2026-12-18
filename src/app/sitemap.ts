@@ -31,6 +31,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/", changeFrequency: "weekly", priority: 1 },
     { path: "/weiterbildung", changeFrequency: "weekly", priority: 0.95 },
     { path: "/fragen", changeFrequency: "monthly", priority: 0.8 },
+    { path: "/kooperationen", changeFrequency: "monthly", priority: 0.6 },
     { path: "/kontakt", changeFrequency: "monthly", priority: 0.6 },
     {
       path: "/cookie-einstellungen",

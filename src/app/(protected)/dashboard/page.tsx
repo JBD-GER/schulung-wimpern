@@ -203,20 +203,12 @@ export default async function DashboardPage() {
               Lektion {current.position} von {data.lessons.length}
             </p>
             <h2 id="next-lesson">{current.title}</h2>
-            <p className="flex items-center gap-2 text-xs font-semibold text-white/85">
-              {current.videoCompleted ? (
-                <Check aria-hidden className="size-4 text-[#ead1a8]" />
-              ) : (
-                <CirclePlay aria-hidden className="size-4 text-[#ead1a8]" />
-              )}
-              {current.videoCompleted
-                ? current.practiceCompleted
-                  ? "Praxis abgeschlossen"
-                  : "Video abgeschlossen"
-                : current.watchedSeconds > 0
-                  ? `Video · ${current.watchedPercent} % angesehen`
-                  : `Video · ${current.duration} Min.`}
-            </p>
+            <div className="w-[64%] max-w-xs text-sm leading-5">
+              <p className="font-bold text-[#ead1a8]">
+                Schritt {step.number} von 3 · {step.title}
+              </p>
+              <p className="mt-1 text-white/90">{step.description}</p>
+            </div>
             <Link
               href={step.href}
               className={buttonStyles({ className: styles.heroAction })}
@@ -255,6 +247,7 @@ export default async function DashboardPage() {
                 </h2>
                 <p className="mt-1 text-xs font-semibold text-muted">
                   {data.completedCount} von {data.lessons.length} Lektionen
+                  abgeschlossen
                 </p>
               </div>
             </div>
@@ -272,7 +265,7 @@ export default async function DashboardPage() {
               <div>
                 <dt>
                   <MousePointer2 aria-hidden />
-                  Übungen
+                  Praxisteile
                 </dt>
                 <dd>
                   {data.lessons.filter((item) => item.practiceCompleted).length}{" "}
@@ -317,6 +310,7 @@ export default async function DashboardPage() {
               const active = lesson.id === current?.id;
               const done = lesson.status === "completed";
               const locked = lesson.status === "locked";
+              const next = lessonStep(lesson);
               const text = (
                 <>
                   <span
@@ -333,14 +327,9 @@ export default async function DashboardPage() {
                       {lesson.title}
                     </span>
                     <span className="mt-1 block text-xs font-semibold text-muted">
-                      {done
-                        ? "Abgeschlossen"
-                        : active
-                          ? lessonStep(lesson).label
-                          : locked
-                            ? "Gesperrt"
-                            : "Verfügbar"}{" "}
-                      · {lesson.duration} Min.
+                      {active
+                        ? `Schritt ${next.number} von 3 · ${next.label}`
+                        : `${done ? "Abgeschlossen" : locked ? "Gesperrt" : "Verfügbar"} · ${lesson.duration} Min.`}
                     </span>
                   </span>
                   {locked ? (
@@ -364,7 +353,8 @@ export default async function DashboardPage() {
                     <div className={row}>{text}</div>
                   ) : (
                     <Link
-                      href={lessonStep(lesson).href}
+                      href={next.href}
+                      aria-current={active ? "step" : undefined}
                       className={`${row} transition-colors hover:bg-ivory focus-visible:outline-offset-[-4px] ${active ? "bg-[#f6ede0] shadow-[inset_3px_0_var(--gold)]" : ""}`}
                     >
                       {text}

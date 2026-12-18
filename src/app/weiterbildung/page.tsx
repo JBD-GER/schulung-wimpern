@@ -16,6 +16,7 @@ import Link from "next/link";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { PriceDisplay } from "@/components/marketing/price-display";
 import { SectionHeading } from "@/components/marketing/section-heading";
+import { StilDeskSection } from "@/components/marketing/stildesk";
 import {
   BookingSection,
   CertificateSection,
@@ -368,6 +369,7 @@ export default async function CourseDetails({
       <CourseGuide />
       <QuestionsSection faqs={FAQS.slice(0, 10)} />
       <Instructor />
+      <StilDeskSection />
       <BookingSection product={product} detail />
     </MarketingShell>
   );

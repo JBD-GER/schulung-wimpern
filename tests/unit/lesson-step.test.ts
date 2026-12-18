@@ -41,10 +41,28 @@ describe("Nächster Lernschritt", () => {
       ...video,
       practice_completed_at: "2026-12-18T10:00:00Z",
     };
-    expect(step(base).label).toBe("Video fortsetzen");
-    expect(step(video).href).toMatch(/#praxis$/);
-    expect(step(practice).href).toMatch(/#wissenstest$/);
-    expect(step({ ...practice, quiz_passed: true }).label).toBe("Wiederholen");
+    const path = `/schulung/lektion/${LESSONS[0].slug}`;
+    expect(step({ ...base, watched_seconds: 0 })).toMatchObject({
+      number: 1,
+      label: "Video starten",
+      href: path,
+    });
+    expect(step(base)).toMatchObject({
+      number: 1,
+      label: "Video fortsetzen",
+      href: path,
+      description: expect.stringContaining("2:20"),
+    });
+    expect(step(video)).toMatchObject({ number: 2, href: path + "#praxis" });
+    expect(step(practice)).toMatchObject({
+      number: 3,
+      href: path + "#wissenstest",
+    });
+    expect(step({ ...practice, quiz_passed: true })).toMatchObject({
+      number: null,
+      label: "Wiederholen",
+      href: path,
+    });
   });
 
   it("lässt ältere Abschlüsse bestehen, ohne Übungsnachweise zu erfinden", () => {

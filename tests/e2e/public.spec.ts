@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import {
   CONSENT_COOKIE,
   cookieConsentVersion,
@@ -117,6 +117,7 @@ test("Sitemap enthält keine persönlichen oder administrativen Seiten", async (
   const response = await request.get("/sitemap.xml");
   expect(response.ok()).toBe(true);
   const sitemap = await response.text();
+  expect(sitemap).toContain("/kooperationen</loc>");
   for (const path of [
     "/dashboard",
     "/schulung",
@@ -182,7 +183,63 @@ test("Kursdetails öffnen die ausgewählte Lektion und zeigen die Bewertung als 
   await expect(rating.locator("..").locator("svg")).toHaveCount(5);
 });
 
+async function expectStilDeskOffer(section: Locator) {
+  await expect(section).toContainText(/dauerhaft\s+15\s*%\s+Rabatt/i);
+  await expect(section).toContainText("12,90 € pro Monat inkl. MwSt.");
+  await expect(section).toContainText("separaten E-Mail");
+}
+
+test("Der Footer führt zur Kooperation mit StilDesk und zur Kursbuchung", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("navigation", { name: "Footer-Navigation" })
+    .getByRole("link", { name: "Kooperationen" })
+    .click();
+  await expect(page).toHaveURL(/\/kooperationen$/);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 1 })).toHaveCount(1);
+  await expectStilDeskOffer(main);
+  await expect(
+    main.getByRole("link", { name: "StilDesk.com" }),
+  ).toHaveAttribute("href", "https://stildesk.com/");
+  await expect(main.locator('a[href="/weiterbildung#buchen"]')).toBeVisible();
+
+  const preview = main.getByRole("group", { name: "StilDesk-Vorschau" });
+  const image = preview.locator("button img");
+  for (const name of ["Anfrage", "Termin", "Rechnung", "Website"]) {
+    const button = preview.getByRole("button", { name, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(image).toHaveAttribute(
+      "src",
+      `/brand/stildesk/${name.toLowerCase()}.webp`,
+    );
+    await image.evaluate((img: HTMLImageElement) => img.decode());
+  }
+  await preview.getByRole("button", { name: "Neue Anfrage ansehen" }).click();
+  await expect(
+    preview.getByRole("button", { name: "Anfrage", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
 for (const path of ["/", "/weiterbildung"]) {
+  test(
+    "StilDesk-Rabatt und Link zur Kooperation auf " + path,
+    async ({ page }) => {
+      await page.goto(path);
+      const section = page.locator("#stildesk");
+      await expectStilDeskOffer(section);
+      await expect(
+        section.getByRole("link", { name: "StilDesk entdecken" }),
+      ).toHaveAttribute("href", "/kooperationen");
+      await expect(
+        section.getByRole("group", { name: "StilDesk-Vorschau" }),
+      ).toBeVisible();
+    },
+  );
+
   test(
     "Dashboard-Einblicke, Vergrößerung und Bildwechsel auf " + path,
     async ({ page }) => {

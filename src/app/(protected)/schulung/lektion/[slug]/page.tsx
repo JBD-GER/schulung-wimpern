@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowRight,
   ChevronDown,
   Clock3,
   Download,
@@ -10,7 +11,8 @@ import {
 } from "lucide-react";
 import { CourseNavigation } from "@/components/course/course-navigation";
 import { LessonFlow } from "@/components/course/lesson-flow";
-import { LessonPractice } from "@/components/practice/lesson-practice";
+import { lessonStep } from "@/components/course/lesson-step";
+import { ButtonLink } from "@/components/ui/button";
 import {
   AdminPreviewNotice,
   DataNotice,
@@ -41,6 +43,13 @@ export default async function LessonPage({ params }: PageProps) {
   const data = await loadLesson(slug);
   const lesson = data.lesson;
   const display = lesson ?? original;
+  const practice = getPractice(original.position);
+  const next = data.lessons.find(
+    (item) => item.position === display.position + 1,
+  );
+  const current = data.lessons.find(
+    (item) => item.status === "in_progress" || item.status === "available",
+  );
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -83,11 +92,30 @@ export default async function LessonPage({ params }: PageProps) {
       ) : null}
       {data.unlocked && lesson?.id ? (
         <LessonFlow
-          key={lesson.id}
+          key={data.practiceDraftKey ?? lesson.id}
           lessonId={lesson.id}
           lessonPosition={lesson.position}
           lessonTitle={lesson.title}
-          taskCount={getPractice(original.position).tasks.length}
+          taskCount={practice.tasks.length}
+          practice={
+            lesson.videoCompleted ||
+            lesson.legacyCompleted ||
+            lesson.quizPassed ||
+            data.adminPreview ||
+            data.courseCompleted
+              ? practice
+              : null
+          }
+          practiceDraftKey={data.practiceDraftKey}
+          nextLesson={
+            next && next.status !== "locked"
+              ? {
+                  href: lessonStep(next).href,
+                  position: next.position,
+                  title: next.title,
+                }
+              : undefined
+          }
           watchedPercent={lesson.watchedPercent}
           watchedSeconds={lesson.watchedSeconds}
           videoAvailable={data.videoAvailable}
@@ -100,7 +128,10 @@ export default async function LessonPage({ params }: PageProps) {
           adminPreview={data.adminPreview}
           courseCompleted={data.courseCompleted}
           notes={
-            <aside className="overflow-hidden rounded-2xl border border-line bg-white p-5">
+            <aside
+              key={lesson.id}
+              className="overflow-hidden rounded-2xl border border-line bg-white p-5"
+            >
               <h2 className="font-serif text-xl font-semibold text-navy">
                 In dieser Lektion
               </h2>
@@ -140,24 +171,7 @@ export default async function LessonPage({ params }: PageProps) {
               ) : null}
             </aside>
           }
-        >
-          {lesson.videoCompleted ||
-          lesson.legacyCompleted ||
-          lesson.quizPassed ||
-          data.adminPreview ||
-          data.courseCompleted ? (
-            <LessonPractice
-              position={original.position}
-              lessonId={lesson.id}
-              completed={lesson.practiceCompleted}
-              readOnly={
-                data.adminPreview ||
-                data.courseCompleted ||
-                lesson.status === "completed"
-              }
-            />
-          ) : null}
-        </LessonFlow>
+        />
       ) : (
         <section className="rounded-2xl border border-line bg-white p-6 text-center">
           <LockKeyhole className="mx-auto size-6 text-muted" aria-hidden />
@@ -171,6 +185,12 @@ export default async function LessonPage({ params }: PageProps) {
                 ? "Für dein Konto ist derzeit kein Schulungszugang aktiv."
                 : "Bestehe zuerst den Wissenstest der vorherigen Lektion mit mindestens vier richtigen Antworten."}
           </p>
+          {current && data.available && !data.loadFailed && (
+            <ButtonLink className="mt-5" href={lessonStep(current).href}>
+              Weiter mit Lektion {current.position}{" "}
+              <ArrowRight size={16} aria-hidden />
+            </ButtonLink>
+          )}
         </section>
       )}
       <div className="mt-6">

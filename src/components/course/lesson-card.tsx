@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {
   ArrowRight,
+  Check,
   CirclePlay,
   ListChecks,
   MousePointer2,
@@ -71,7 +72,11 @@ export function LessonCard({
       Icon: MousePointer2,
       done: lesson.practiceCompleted,
     },
-    { label: "5 Testfragen", Icon: ListChecks, done: lesson.quizPassed },
+    {
+      label: "Wissenstest · 5 Fragen",
+      Icon: ListChecks,
+      done: lesson.quizPassed,
+    },
   ];
   return (
     <article
@@ -107,20 +112,29 @@ export function LessonCard({
           />
         </div>
         <div className="border-t border-line pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-5">
-          <ul className="space-y-2.5 text-xs leading-5 font-semibold text-muted">
-            {items.map(({ label, Icon, done }) => (
-              <li
-                className={cn("flex items-start gap-2", done && "text-success")}
-                key={label}
-              >
-                <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
-                <span>
-                  {label}
-                  {done ? <span className="sr-only"> · Erledigt</span> : null}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <ol className="space-y-2.5 text-xs leading-5 font-semibold text-muted">
+            {items.map(({ label, Icon, done }, index) => {
+              const next = unlocked && step.number === index + 1;
+              const Indicator = done ? Check : Icon;
+              return (
+                <li
+                  className={cn(
+                    "flex items-start gap-2",
+                    done && "text-success",
+                    next && "font-extrabold text-navy",
+                  )}
+                  aria-current={next ? "step" : undefined}
+                  key={label}
+                >
+                  <Indicator aria-hidden className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    {label}
+                    {done ? <span className="sr-only"> · Erledigt</span> : null}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
           {lesson.status === "in_progress" && !lesson.videoCompleted ? (
             <ProgressBar
               value={lesson.watchedPercent}

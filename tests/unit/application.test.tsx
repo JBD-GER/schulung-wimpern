@@ -46,10 +46,13 @@ describe("1:1-Applikation am Übungsmodell", () => {
       "den Rand nicht berühren",
     );
     expect(answer).toHaveTextContent(/^1,2,3$/);
+    expect(screen.queryByText("ca. 1 mm")).not.toBeInTheDocument();
     await user.click(button("Auf die Modellwimper setzen"));
+    expect(screen.getByText("ca. 1 mm")).toBeVisible();
     await user.click(button("Mehr Kleber"));
     expect(answer).toHaveTextContent(/^1,2,3,4$/);
     await user.click(button("Pinzetten lösen"));
+    expect(screen.getByText("ca. 1 mm")).toBeVisible();
     await user.click(button("Nächste Wimper"));
     expect(answer).toHaveTextContent(/^1,2,3,4,5$/);
     await user.click(button("Trennung prüfen"));

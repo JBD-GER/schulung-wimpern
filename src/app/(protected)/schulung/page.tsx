@@ -26,9 +26,9 @@ export default async function CoursePage() {
           Dein Kursplan
         </h1>
         <p className="mt-4 max-w-2xl text-sm leading-6 text-muted sm:text-base sm:leading-7">
-          Schau dir zuerst das Video an. Ab 90 % kannst du die Praxisaufgaben
-          lösen. Mit vier von fünf richtigen Antworten im Wissenstest öffnest du
-          die nächste Lektion.
+          Jede Lektion beginnt mit einem Video. Ab 90 % kannst du die vier
+          Praxisaufgaben lösen. Mit vier von fünf richtigen Antworten im
+          Wissenstest schaltest du die nächste Lektion frei.
         </p>
       </header>
       <div className="mt-6">
@@ -54,9 +54,21 @@ export default async function CoursePage() {
                 label={`${data.completedCount} von ${data.lessons.length} Lektionen abgeschlossen`}
                 inverse
               />
-              <p className="mt-3 text-xs leading-5 text-white/80">
-                {data.course.learningScope}
-              </p>
+              {current && step ? (
+                <div className="mt-5">
+                  <p className="text-xs font-bold text-[#ecd5ae]">
+                    Lektion {current.position} · Schritt {step.number} von 3 ·{" "}
+                    {step.title}
+                  </p>
+                  <h2 className="mt-1 font-serif text-lg leading-snug font-semibold sm:text-xl">
+                    {current.title}
+                  </h2>
+                </div>
+              ) : (
+                <p className="mt-3 text-xs leading-5 text-white/80">
+                  {data.course.learningScope}
+                </p>
+              )}
             </div>
             {current && step ? (
               <ButtonLink
@@ -64,7 +76,7 @@ export default async function CoursePage() {
                 variant="gold"
                 className="shrink-0 bg-[#ecd5ae] hover:bg-[#f4e3c9]"
               >
-                Lektion {current.position} · {step.label}
+                {step.label}
                 <ArrowRight aria-hidden className="size-4" />
               </ButtonLink>
             ) : data.courseCompleted ? (

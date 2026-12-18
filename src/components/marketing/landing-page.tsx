@@ -10,6 +10,7 @@ import type { FaqItem } from "./faq-list";
 import { MarketingShell } from "./marketing-shell";
 import type { PublicProductView } from "./price-display";
 import { SectionHeading } from "./section-heading";
+import { StilDeskSection } from "./stildesk";
 import {
   BookingSection,
   CertificateSection,
@@ -160,6 +161,7 @@ export function LandingPage({
       <Instructor />
       <CertificateSection />
       <QuestionsSection faqs={faqs} />
+      <StilDeskSection />
       <BookingSection product={product} />
     </MarketingShell>
   );

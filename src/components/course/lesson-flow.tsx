@@ -3,18 +3,23 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
   Check,
   CirclePlay,
   ListChecks,
   LockKeyhole,
   MousePointer2,
 } from "lucide-react";
+import { PracticePlayer } from "@/components/practice/practice-player";
+import { buttonStyles } from "@/components/ui/button";
+import type { Practice } from "@/data/practice";
 import { cn } from "@/lib/utils";
 import { LessonQuiz } from "./lesson-quiz";
 import { SecureVideoPlayer } from "./secure-video-player";
@@ -36,8 +41,12 @@ interface FlowProps {
   adminPreview: boolean;
   courseCompleted: boolean;
   notes: ReactNode;
-  children: ReactNode;
+  practice: Practice | null;
+  practiceDraftKey?: string;
+  nextLesson?: { href: string; title: string; position: number };
 }
+
+type Step = "kursvideo" | "praxis" | "wissenstest";
 
 export function LessonFlow({
   lessonId,
@@ -56,57 +65,114 @@ export function LessonFlow({
   adminPreview,
   courseCompleted,
   notes,
-  children,
+  practice,
+  practiceDraftKey,
+  nextLesson,
 }: FlowProps) {
   const router = useRouter();
   const stepsNav = useRef<HTMLElement>(null);
-  const [unlocked, setUnlocked] = useState(false);
-  const onVideoCompleted = useCallback(() => {
-    setUnlocked(true);
-    // Practice data is only rendered after the server confirms the video.
-    router.refresh();
-  }, [router]);
-  useEffect(() => {
-    // Streaming can deliver the lesson after the browser resolves the hash.
-    const hash = window.location.hash;
-    if (!["#kursvideo", "#praxis", "#wissenstest"].includes(hash)) return;
-    const frame = requestAnimationFrame(() => {
-      if (window.location.hash !== hash) return;
-      stepsNav.current?.parentElement
-        ?.querySelector(hash)
-        ?.scrollIntoView({ block: "start", behavior: "instant" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [lessonId]);
-  const videoDone = videoCompleted || unlocked;
-  const passed = courseCompleted || quizPassed;
-  const ready = videoDone || adminPreview || passed || legacyCompleted;
-  // Imported lessons may still take their first quiz with a new video receipt.
+  const [videoSaved, setVideoSaved] = useState(false);
+  const [practiceSaved, setPracticeSaved] = useState(false);
+  const [testPassed, setTestPassed] = useState(false);
+  const passed = courseCompleted || quizPassed || testPassed;
+  const videoDone = videoCompleted || videoSaved;
+  const practiceDone = practiceCompleted || practiceSaved;
+  const practiceOpen = videoDone || adminPreview || passed || legacyCompleted;
   const quizReady =
-    quizAvailable || (videoDone && legacyCompleted && quizPublished);
+    quizAvailable ||
+    (videoDone && (practiceSaved || legacyCompleted) && quizPublished);
+  const quizOpen =
+    !adminPreview && (passed || quizReady || (videoDone && practiceDone));
+  const resume: Step =
+    adminPreview || passed || legacyCompleted || !videoDone
+      ? "kursvideo"
+      : practiceDone
+        ? "wissenstest"
+        : "praxis";
+
+  // Choose the next step on entry. Refreshing progress must never interrupt playback.
+  const [selected, setSelected] = useState<Step>(resume);
   const steps = [
     {
-      href: "#kursvideo",
+      id: "kursvideo",
       label: "Video",
       icon: CirclePlay,
       done: videoDone,
       open: true,
     },
     {
-      href: "#praxis",
+      id: "praxis",
       label: "Praxis",
       icon: MousePointer2,
-      done: practiceCompleted,
-      open: ready,
+      done: practiceDone,
+      open: practiceOpen,
     },
     {
-      href: "#wissenstest",
+      id: "wissenstest",
       label: "Wissenstest",
       icon: ListChecks,
       done: passed,
-      open: quizReady || passed,
+      open: quizOpen,
     },
-  ];
+  ] as const;
+  const visibleSteps = steps.slice(0, adminPreview ? 2 : 3);
+  const active =
+    visibleSteps.find((step) => step.id === selected && step.open)?.id ??
+    resume;
+
+  function showStep(step: Step) {
+    setSelected(step);
+    requestAnimationFrame(() => {
+      const nav = stepsNav.current;
+      nav
+        ?.querySelector<HTMLElement>('[aria-current="step"]')
+        ?.focus({ preventScroll: true });
+      nav?.scrollIntoView?.({ block: "start", behavior: "instant" });
+    });
+  }
+
+  const followHash = useEffectEvent(() => {
+    const hash = window.location.hash;
+    const target = visibleSteps.find((step) => "#" + step.id === hash);
+    if (hash && !target?.open) {
+      // A stale bookmark must not skip a prerequisite, even after a later refresh.
+      window.history.replaceState(null, "", "#" + resume);
+    }
+    showStep(target?.open ? target.id : resume);
+  });
+
+  useEffect(() => {
+    const handleChange = () => followHash();
+    if (window.location.hash) handleChange();
+    window.addEventListener("hashchange", handleChange);
+    return () => window.removeEventListener("hashchange", handleChange);
+  }, [lessonId]);
+
+  const onVideoCompleted = useCallback(() => {
+    setVideoSaved(true);
+    // The server only includes exercises in the response after checking the video receipt.
+    router.refresh();
+  }, [router]);
+
+  function onPracticeCompleted() {
+    setPracticeSaved(true);
+    window.history.replaceState(null, "", "#wissenstest");
+    showStep("wissenstest");
+    router.refresh();
+  }
+
+  const goToQuiz = quizOpen && !passed;
+  const continueLink = (
+    <a href={goToQuiz ? "#wissenstest" : "#praxis"} className={buttonStyles()}>
+      {goToQuiz
+        ? "Zum Wissenstest"
+        : practiceDone
+          ? "Praxis wiederholen"
+          : "Zur Praxis"}
+      <ArrowRight size={16} aria-hidden />
+    </a>
+  );
+
   return (
     <>
       <nav
@@ -117,25 +183,14 @@ export function LessonFlow({
         )}
         aria-label="Lektionsschritte"
       >
-        {steps.slice(0, adminPreview ? 2 : 3).map((step, index) => {
+        {visibleSteps.map((step, index) => {
+          const current = step.id === active;
           const Icon = step.done ? Check : step.open ? step.icon : LockKeyhole;
-          return (
-            <a
-              href={step.href}
-              key={step.href}
-              className={cn(
-                "flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[.68rem] font-bold transition hover:border-gold sm:flex-row sm:gap-2 sm:text-sm",
-                step.done
-                  ? "border-success/20 bg-success/[.07] text-success"
-                  : step.open
-                    ? "border-navy bg-navy text-white"
-                    : "border-line bg-white text-muted",
-              )}
-            >
+          const content = (
+            <>
               <Icon aria-hidden className="size-4 shrink-0" />
               <span>
-                <span className="hidden sm:inline">{index + 1}. </span>
-                {step.label}
+                {index + 1}. {step.label}
               </span>
               <span className="sr-only">
                 {step.done
@@ -144,54 +199,95 @@ export function LessonFlow({
                     ? "Verfügbar"
                     : "Noch gesperrt"}
               </span>
+            </>
+          );
+          const style = cn(
+            "flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border py-2 text-[.65rem] font-bold transition sm:flex-row sm:gap-2 sm:text-sm",
+            current
+              ? "border-navy bg-navy text-white"
+              : step.done
+                ? "border-success/20 bg-success/[.07] text-success"
+                : "border-line bg-white text-muted",
+            step.open && "hover:border-gold",
+          );
+          return step.open ? (
+            <a
+              key={step.id}
+              href={"#" + step.id}
+              aria-current={current ? "step" : undefined}
+              className={style}
+            >
+              {content}
             </a>
+          ) : (
+            <span key={step.id} aria-disabled="true" className={style}>
+              {content}
+            </span>
           );
         })}
       </nav>
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
-        {videoAvailable ? (
-          <SecureVideoPlayer
-            lessonId={lessonId}
-            lessonTitle={lessonTitle}
-            initialWatchedPercent={watchedPercent}
-            initialWatchedSeconds={watchedSeconds}
-            videoCompleted={videoDone || passed}
-            previewMode={adminPreview}
-            onVideoCompleted={onVideoCompleted}
-          />
-        ) : (
-          <section
-            id="kursvideo"
-            className="flex aspect-video min-h-56 flex-col items-center justify-center rounded-2xl bg-navy p-6 text-center text-white"
-          >
-            <CirclePlay size={32} className="mb-3 text-[#e4c59a]" aria-hidden />
-            <h2 className="font-serif text-2xl font-semibold">
-              {process.env.NODE_ENV === "development"
-                ? "Lokale Kursvorschau"
-                : "Video in Vorbereitung"}
-            </h2>
-            <p className="mt-2 max-w-md text-sm leading-6 text-white/85">
-              {process.env.NODE_ENV === "development"
-                ? "In der lokalen Vorschau sind die Originalvideos nicht eingebunden."
-                : "Dieses Video ist noch nicht verfügbar. Bitte schau später noch einmal vorbei."}
-            </p>
-            {ready && (
-              <a
-                className="mt-3 inline-flex min-h-11 items-center gap-2 font-bold text-[#edd2ab]"
-                href="#praxis"
+      {/* Unmount the iframe on exit so that audio stops and pending progress is flushed. */}
+      {active === "kursvideo" && (
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
+          <div>
+            {videoAvailable ? (
+              <SecureVideoPlayer
+                lessonId={lessonId}
+                lessonTitle={lessonTitle}
+                initialWatchedPercent={watchedPercent}
+                initialWatchedSeconds={watchedSeconds}
+                videoCompleted={videoDone || passed}
+                previewMode={adminPreview}
+                onVideoCompleted={onVideoCompleted}
+                taskCount={taskCount}
               >
-                Zur Praxisaufgabe <MousePointer2 size={17} aria-hidden />
-              </a>
+                {practiceOpen && continueLink}
+              </SecureVideoPlayer>
+            ) : (
+              <section
+                id="kursvideo"
+                className="flex aspect-video min-h-56 flex-col items-center justify-center rounded-2xl bg-navy p-6 text-center text-white"
+              >
+                <CirclePlay
+                  size={32}
+                  className="mb-3 text-[#e4c59a]"
+                  aria-hidden
+                />
+                <h2 className="font-serif text-2xl font-semibold">
+                  Video in Vorbereitung
+                </h2>
+                <p className="mt-2 max-w-md text-sm leading-6 text-white/85">
+                  Dieses Video ist noch nicht verfügbar. Bitte schau später noch
+                  einmal vorbei.
+                </p>
+              </section>
             )}
-          </section>
-        )}
-        {notes}
-      </div>
-      <div id="praxis" className="mt-6">
-        {ready ? (
-          (children ?? (
-            <p className="p-5 text-sm" role="status">
-              Die Aufgaben werden freigeschaltet.{" "}
+            {!videoAvailable && practiceOpen && (
+              <div className="mt-4">{continueLink}</div>
+            )}
+          </div>
+          {notes}
+        </div>
+      )}
+      {/* Keep partial answers when revisiting an earlier step in the same lesson. */}
+      {practiceOpen && (
+        <div id="praxis" hidden={active !== "praxis"}>
+          {practice ? (
+            <PracticePlayer
+              practice={practice}
+              lessonId={lessonId}
+              completed={practiceDone}
+              readOnly={adminPreview || passed || legacyCompleted}
+              draftKey={practiceDraftKey}
+              onCompleted={onPracticeCompleted}
+              quizAvailable={quizOpen}
+            />
+          ) : (
+            <p
+              className="rounded-2xl border border-line bg-white p-5 text-sm"
+              role="status"
+            >
+              Die Aufgaben werden geladen.{" "}
               <button
                 className="font-semibold underline"
                 type="button"
@@ -200,43 +296,26 @@ export function LessonFlow({
                 Erneut laden
               </button>
             </p>
-          ))
-        ) : (
-          <section
-            aria-labelledby="locked-practice-heading"
-            className="flex items-start gap-4 rounded-2xl border border-line bg-white p-5 sm:p-7"
-          >
-            <LockKeyhole
-              aria-hidden
-              className="mt-1 size-5 shrink-0 text-muted"
-            />
-            <div>
-              <h2
-                id="locked-practice-heading"
-                className="font-serif text-xl font-semibold text-navy"
-              >
-                Praxisaufgabe noch gesperrt
-              </h2>
-              <p className="mt-2 text-sm leading-6 text-muted">
-                Sobald du im Video 90 % erreicht hast, kannst du das Gelernte in{" "}
-                {taskCount} Aufgaben ausprobieren.
-              </p>
-            </div>
-          </section>
-        )}
-      </div>
-      {!adminPreview ? (
-        <div id="wissenstest" className="mt-6">
+          )}
+        </div>
+      )}
+      {quizOpen && (
+        <div id="wissenstest" hidden={active !== "wissenstest"}>
           <LessonQuiz
             lessonId={lessonId}
             lessonPosition={lessonPosition}
             available={quizReady}
+            practiceCompleted={practiceDone}
             published={quizPublished}
             alreadyPassed={passed}
-            onPassed={() => router.refresh()}
+            nextLesson={nextLesson}
+            onPassed={() => {
+              setTestPassed(true);
+              router.refresh();
+            }}
           />
         </div>
-      ) : null}
+      )}
     </>
   );
 }

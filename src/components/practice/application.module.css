@@ -74,6 +74,21 @@
 .scene > svg {
   display: block;
 }
+.distance {
+  position: absolute;
+  /* Middle of the green marker from y=162 to y=189 in the 360 × 252 viewBox. */
+  top: calc(175.5 / 252 * 100%);
+  left: 56%;
+  transform: translateY(-50%);
+  padding: 0.25em 0.55em;
+  border-radius: 0.5em;
+  background: #fffaf5;
+  color: #315d42;
+  font-size: clamp(0.7rem, 3.8cqi, 1rem);
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
 .neighbor,
 .isolator,
 .extension,

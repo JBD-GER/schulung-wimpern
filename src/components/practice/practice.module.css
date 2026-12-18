@@ -125,6 +125,21 @@
   grid-area: footer;
   display: grid;
   gap: 12px;
+  scroll-margin-block: 1rem;
+}
+@media (max-width: 1023px) {
+  .footer {
+    scroll-margin-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  }
+}
+.guidance {
+  color: #525c68;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.guidance:empty {
+  display: none;
 }
 .footer > div:empty {
   display: none;

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { redirect } from "next/navigation";
 import { COURSE, LESSONS, type Lesson } from "@/data/course";
 import { requireEnrollment } from "@/lib/server/access";
@@ -63,6 +64,7 @@ export type CourseSummary = {
 };
 
 export type LessonPageData = {
+  practiceDraftKey?: string;
   available: boolean;
   loadFailed: boolean;
   adminPreview: boolean;
@@ -575,7 +577,7 @@ export async function loadCourse(): Promise<DashboardData> {
 }
 
 export async function loadLesson(slug: string): Promise<LessonPageData> {
-  await authenticatedUser();
+  const user = await authenticatedUser();
   const unavailable: LessonPageData = {
     available: false,
     loadFailed: false,
@@ -605,6 +607,11 @@ export async function loadLesson(slug: string): Promise<LessonPageData> {
       unlocked: lesson.status !== "locked",
       lesson,
       lessons,
+      practiceDraftKey:
+        "praxis:" +
+        createHash("sha256")
+          .update(`${user.id}:${data.course?.version}:${lesson.id}`)
+          .digest("hex"),
       watchedPercent: lesson.watchedPercent,
       quizAvailable: !data.adminPreview && data.quizAvailable,
       quizPublished: data.quizPublished,

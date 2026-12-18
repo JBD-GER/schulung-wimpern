@@ -38,6 +38,7 @@ const practice: Practice = {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  sessionStorage.clear();
   refresh.mockClear();
   vi.mocked(shakeMistake).mockClear();
 });
@@ -101,7 +102,7 @@ describe("Praxisfortschritt", () => {
     render(<PracticePlayer practice={practice} lessonId="lektion-1" />);
     await completeTasks(user);
     expect(save).not.toHaveBeenCalled();
-    await user.click(button("Fortschritt speichern"));
+    await user.click(button("Praxis abschließen"));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Deine Antworten sind noch hier",
     );
@@ -140,7 +141,7 @@ describe("Praxisfortschritt", () => {
     );
     render(<PracticePlayer practice={practice} lessonId="lektion-1" />);
     await completeTasks(user);
-    await user.click(button("Fortschritt speichern"));
+    await user.click(button("Praxis abschließen"));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Speichern ist fehlgeschlagen",
     );
@@ -151,6 +152,95 @@ describe("Praxisfortschritt", () => {
       screen.getByRole("heading", { name: "Material auswählen" }),
     ).toBeVisible();
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("setzt nur geprüfte Schritte fort und leitet erst nach dem Speichern weiter", async () => {
+    const user = userEvent.setup();
+    const onCompleted = vi.fn();
+    const save = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ completed: false }))
+      .mockResolvedValueOnce(Response.json({ completed: true }));
+    vi.stubGlobal("fetch", save);
+    const props = {
+      practice,
+      lessonId: "lektion-1",
+      draftKey: "praxis-1",
+      onCompleted,
+    };
+    const first = render(<PracticePlayer {...props} />);
+    expect(button("Antwort prüfen")).toBeDisabled();
+    expect(screen.getByText("Wähle eine Antwort.")).toBeVisible();
+    await user.click(button("Isolierpinzette"));
+    await user.click(button("Antwort prüfen"));
+    expect(sessionStorage.getItem(props.draftKey)).toBeNull();
+    await user.click(button("Nächste Aufgabe"));
+    await user.click(button("Greifpinzette"));
+    expect(screen.getByText("Wähle noch eine Karte.")).toBeVisible();
+    expect(sessionStorage.getItem(props.draftKey)).toBe("[[1]]");
+    first.unmount();
+
+    render(<PracticePlayer {...props} />);
+    await screen.findByRole("heading", { name: "Material auswählen" });
+    expect(button("Greifpinzette")).toHaveAttribute("aria-pressed", "false");
+    await user.click(button("Greifpinzette"));
+    await user.click(button("Isolierpinzette"));
+    await user.click(button("Antwort prüfen"));
+    await user.click(button("Praxis abschließen"));
+    await screen.findByRole("alert");
+    expect(sessionStorage.getItem(props.draftKey)).toBe("[[1]]");
+    expect(onCompleted).not.toHaveBeenCalled();
+    await user.click(button("Erneut speichern"));
+    await screen.findByText("Praxis abgeschlossen");
+    expect(save.mock.calls[1][1].body).toBe(
+      JSON.stringify({ answers: [[1], [0, 2]] }),
+    );
+    expect(onCompleted).toHaveBeenCalledOnce();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(props.draftKey)).toBeNull();
+  });
+
+  it.each(["[[0]]", "[[1],[0,2]]", "{"])(
+    "ignoriert ungültige oder vollständige Entwürfe (%s)",
+    async (draft) => {
+      sessionStorage.setItem("praxis-1", draft);
+      const onCompleted = vi.fn();
+      render(
+        <PracticePlayer
+          practice={practice}
+          lessonId="lektion-1"
+          draftKey="praxis-1"
+          onCompleted={onCompleted}
+        />,
+      );
+      await new Promise(requestAnimationFrame);
+      expect(
+        screen.getByRole("heading", { name: "Werkzeug bestimmen" }),
+      ).toBeVisible();
+      expect(onCompleted).not.toHaveBeenCalled();
+    },
+  );
+
+  it("funktioniert auch dann, wenn der Browser den Tab-Speicher sperrt", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("sessionStorage", undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ completed: true })),
+    );
+    render(
+      <PracticePlayer
+        practice={practice}
+        lessonId="lektion-1"
+        draftKey="praxis-1"
+        quizAvailable={false}
+      />,
+    );
+    await completeTasks(user);
+    await user.click(button("Praxis abschließen"));
+    await screen.findByText("Praxis abgeschlossen");
+    expect(screen.queryByRole("link", { name: "Zum Wissenstest" })).toBeNull();
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("übt in der Leseansicht ohne Speicherung oder Quizfreigabe", async () => {

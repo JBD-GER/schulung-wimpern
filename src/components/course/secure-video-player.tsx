@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -115,6 +121,8 @@ export function SecureVideoPlayer({
   videoCompleted = false,
   previewMode = false,
   onVideoCompleted,
+  taskCount = 4,
+  children,
 }: {
   lessonId: string;
   lessonTitle: string;
@@ -123,6 +131,8 @@ export function SecureVideoPlayer({
   videoCompleted?: boolean;
   previewMode?: boolean;
   onVideoCompleted?: () => void;
+  taskCount?: number;
+  children?: ReactNode;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const currentTimeRef = useRef(videoCompleted ? 0 : initialWatchedSeconds);
@@ -485,7 +495,6 @@ export function SecureVideoPlayer({
                 title={`Kursvideo: ${lessonTitle}`}
                 className="absolute inset-0 h-full w-full border-0"
                 allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen"
-                allowFullScreen
                 referrerPolicy="strict-origin-when-cross-origin"
               />
             </>
@@ -541,26 +550,33 @@ export function SecureVideoPlayer({
           ) : null}
         </div>
       ) : null}
-      {justUnlocked && !progressReadOnly ? (
+      {children || (justUnlocked && !progressReadOnly) ? (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/25 bg-success/[.065] p-4">
           <p
             role="status"
             className="flex items-center gap-2 text-sm font-bold text-success"
           >
             <CheckCircle2 aria-hidden className="size-5 shrink-0" />
-            90 % erreicht – Praxis freigeschaltet
+            {justUnlocked
+              ? "90 % erreicht – Praxis freigeschaltet"
+              : "Du kannst jederzeit weiterlernen."}
           </p>
-          <a
-            href="#praxis"
-            className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-navy hover:underline"
-          >
-            Zur Praxisaufgabe <ArrowRight aria-hidden className="size-4" />
-          </a>
+          {children || (
+            <a
+              href="#praxis"
+              className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-navy hover:underline"
+            >
+              Zur Praxisaufgabe <ArrowRight aria-hidden className="size-4" />
+            </a>
+          )}
         </div>
       ) : !videoCompleted && !progressReadOnly ? (
-        <p className="mt-3 flex items-center gap-2 text-xs text-muted">
-          <Play aria-hidden className="size-3.5 shrink-0" />
-          Ab 90 % Videofortschritt kannst du die Praxisaufgabe lösen.
+        <p className="mt-4 flex items-start gap-2 text-sm leading-6 text-muted">
+          <Play aria-hidden className="mt-1 size-4 shrink-0" />
+          {initialWatchedSeconds > 0
+            ? "Das Video geht an deiner gespeicherten Stelle weiter."
+            : "Starte das Video. Dein Fortschritt wird automatisch gespeichert."}{" "}
+          Ab 90 % kannst du die {taskCount} Praxisaufgaben lösen.
         </p>
       ) : null}
     </section>

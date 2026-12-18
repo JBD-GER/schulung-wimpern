@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronDown, Clock3 } from "lucide-react";
 import { LessonStatus, ProgressBar } from "@/components/dashboard/ui";
 import type { LessonSummary } from "@/components/dashboard/data";
 import { cn } from "@/lib/utils";
+import { lessonStep } from "./lesson-step";
 
 function NavigationList({
   lessons,
@@ -16,6 +17,9 @@ function NavigationList({
       {lessons.map((lesson) => {
         const current = lesson.slug === currentSlug;
         const unlocked = lesson.status !== "locked";
+        const step = lessonStep(lesson);
+        // The current lesson listens for native hashchange events between steps.
+        const LessonLink = current ? "a" : Link;
         const row = (
           <div
             className={cn(
@@ -40,9 +44,19 @@ function NavigationList({
               >
                 {lesson.title}
               </p>
-              <span className="mt-1.5 inline-flex items-center gap-1 text-[0.65rem] font-semibold text-muted">
-                <Clock3 aria-hidden="true" className="size-3" />{" "}
-                {lesson.duration}
+              <span className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-muted">
+                {unlocked ? (
+                  step.number ? (
+                    `Schritt ${step.number} von 3 · ${step.label}`
+                  ) : (
+                    step.label
+                  )
+                ) : (
+                  <>
+                    <Clock3 aria-hidden className="size-3" />
+                    {lesson.duration} Min.
+                  </>
+                )}
               </span>
             </div>
           </div>
@@ -51,13 +65,13 @@ function NavigationList({
         return (
           <li key={lesson.slug}>
             {unlocked ? (
-              <Link
-                href={`/schulung/lektion/${lesson.slug}`}
+              <LessonLink
+                href={step.href}
                 aria-current={current ? "page" : undefined}
                 className="block rounded-xl"
               >
                 {row}
-              </Link>
+              </LessonLink>
             ) : (
               <div aria-label={`${lesson.title} – gesperrt`}>{row}</div>
             )}
@@ -95,7 +109,7 @@ export function CourseNavigation({
         <div className="border-t border-line p-4">
           <ProgressBar
             value={progress}
-            label={`${completedCount} von 7 abgeschlossen`}
+            label={`${completedCount} von ${lessons.length} abgeschlossen`}
           />
           <div className="mt-5">
             <NavigationList lessons={lessons} currentSlug={currentSlug} />
