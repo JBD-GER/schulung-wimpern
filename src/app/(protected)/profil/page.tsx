@@ -33,7 +33,11 @@ export default async function ProfilePage({
         title="Profil"
         description="Verwalte deine persönlichen Daten, Rechnungsangaben und Sicherheitseinstellungen."
       />
-      <ProfileWorkspace data={data} initialSection={initialSection} />
+      <ProfileWorkspace
+        key={initialSection}
+        data={data}
+        initialSection={initialSection}
+      />
     </div>
   );
 }

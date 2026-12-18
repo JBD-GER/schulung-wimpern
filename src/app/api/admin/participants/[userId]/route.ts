@@ -41,7 +41,7 @@ export async function GET(
       admin
         .from("lesson_progress")
         .select(
-          "lesson_id,course_version,watched_seconds,video_completed,quiz_passed,legacy_completed,completed_at,updated_at",
+          "lesson_id,course_version,watched_seconds,video_completed,practice_completed_at,quiz_passed,legacy_completed,completed_at,updated_at",
         )
         .eq("user_id", userId),
       admin

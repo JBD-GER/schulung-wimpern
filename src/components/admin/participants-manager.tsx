@@ -110,6 +110,7 @@ type LessonProgress = {
   lessonId: string;
   watchedSeconds: number;
   videoCompleted: boolean;
+  practiceCompletedAt: string | null;
   quizPassed: boolean;
   legacyCompleted: boolean;
   completedAt: string | null;
@@ -347,6 +348,9 @@ function parseParticipantDetails(
         asNumber(item.watchedSeconds ?? item.watched_seconds) ?? 0,
       videoCompleted:
         asBoolean(item.videoCompleted ?? item.video_completed) ?? false,
+      practiceCompletedAt: asText(
+        item.practiceCompletedAt ?? item.practice_completed_at,
+      ),
       quizPassed: asBoolean(item.quizPassed ?? item.quiz_passed) ?? false,
       legacyCompleted:
         asBoolean(item.legacyCompleted ?? item.legacy_completed) ?? false,
@@ -1276,6 +1280,7 @@ export function ParticipantsManager() {
                         <tr className="bg-ivory text-[0.62rem] font-extrabold tracking-[0.08em] text-muted uppercase">
                           <th className="px-3 py-2.5">Lektion</th>
                           <th className="px-3 py-2.5">Video</th>
+                          <th className="px-3 py-2.5">Praxis</th>
                           <th className="px-3 py-2.5">Quiz</th>
                           <th className="px-3 py-2.5">Quelle</th>
                           <th className="px-3 py-2.5">Lernzeit</th>
@@ -1297,6 +1302,17 @@ export function ParticipantsManager() {
                                 : item.legacyCompleted
                                   ? "Nicht nachgewiesen"
                                   : "Offen"}
+                            </td>
+                            <td className="px-3 py-3 font-semibold text-navy">
+                              {item.practiceCompletedAt ? (
+                                <time dateTime={item.practiceCompletedAt}>
+                                  {displayDate(item.practiceCompletedAt)}
+                                </time>
+                              ) : item.legacyCompleted || item.quizPassed ? (
+                                "Nicht erforderlich"
+                              ) : (
+                                "Offen"
+                              )}
                             </td>
                             <td className="px-3 py-3 font-semibold text-navy">
                               {item.quizPassed

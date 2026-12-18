@@ -1,10 +1,12 @@
 "use client";
 
 import { track } from "@vercel/analytics";
-import { readBrowserPrivacyConsent } from "@/lib/privacy-consent";
+import {
+  cookieConsentVersion,
+  readBrowserPrivacyConsent,
+} from "@/lib/privacy-consent";
 
 export function trackEvent(name: string): void {
-  const version = process.env.NEXT_PUBLIC_COOKIE_CONSENT_VERSION ?? "";
-  if (!version || !readBrowserPrivacyConsent(version)?.analytics) return;
+  if (!readBrowserPrivacyConsent(cookieConsentVersion())?.analytics) return;
   track(name);
 }

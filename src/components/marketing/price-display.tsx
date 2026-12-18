@@ -23,13 +23,7 @@ function taxLabel(taxBehavior: string | null) {
   return "Steuerdarstellung im sicheren Checkout";
 }
 
-export function PriceDisplay({
-  product,
-  inverse = false,
-}: {
-  product: PublicProductView;
-  inverse?: boolean;
-}) {
+export function publicPrice(product: PublicProductView) {
   const amount = product.unitAmount ?? COURSE_OFFER.unitAmount;
   const currency =
     product.unitAmount !== null ? product.currency : COURSE_OFFER.currency;
@@ -38,6 +32,20 @@ export function PriceDisplay({
       ? COURSE_OFFER.taxBehavior
       : product.taxBehavior;
 
+  return {
+    price: formatPublicPrice(amount, currency),
+    tax: taxLabel(taxBehavior),
+  };
+}
+
+export function PriceDisplay({
+  product,
+  inverse = false,
+}: {
+  product: PublicProductView;
+  inverse?: boolean;
+}) {
+  const { price, tax } = publicPrice(product);
   return (
     <div>
       <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
@@ -48,7 +56,7 @@ export function PriceDisplay({
               : "font-serif text-4xl font-semibold tracking-tight text-navy"
           }
         >
-          {formatPublicPrice(amount, currency)}
+          {price}
         </p>
         <p
           className={
@@ -65,7 +73,7 @@ export function PriceDisplay({
           inverse ? "mt-1 text-xs text-white/60" : "mt-1 text-xs text-muted"
         }
       >
-        {taxLabel(taxBehavior)}
+        {tax}
       </p>
     </div>
   );

@@ -63,14 +63,14 @@ function providerBlock(provider: ContractProviderSnapshot): string {
 
 export function buildTermsText(provider: ContractProviderSnapshot): string {
   return `ALLGEMEINE GESCHÄFTSBEDINGUNGEN
-Stand: 22. Juli 2026
+Stand: 18. Dezember 2026
 
 1. Anbieterin und Geltungsbereich
 ${providerBlock(provider)}
 Diese Bedingungen gelten für Verträge über die Online-Schulung Wimpernverlängerung. Zwingende gesetzliche Verbraucherrechte bleiben unberührt.
 
 2. Vertragsgegenstand
-Vertragsgegenstand ist der persönliche Onlinezugang zur „Online-Schulung Wimpernverlängerung“ mit sieben Lernvideos, sieben Wissenstests, gegebenenfalls ergänzenden Materialien, Teilnehmerbereich und einem persönlichen Abschlusszertifikat nach erfolgreichem Abschluss. Die Schulung ist kein staatlich anerkannter Berufsabschluss und ersetzt keine individuelle medizinische, rechtliche, steuerliche, versicherungs- oder arbeitsschutzrechtliche Beratung.
+Vertragsgegenstand ist der persönliche Onlinezugang zur „Online-Schulung Wimpernverlängerung“ mit sieben Lernvideos, 28 interaktiven Praxisaufgaben, sieben Wissenstests, gegebenenfalls ergänzenden Materialien, Teilnehmerbereich und einem persönlichen Abschlusszertifikat nach erfolgreichem Abschluss. Die Schulung ist kein staatlich anerkannter Berufsabschluss und ersetzt keine individuelle medizinische, rechtliche, steuerliche, versicherungs- oder arbeitsschutzrechtliche Beratung.
 
 3. Vertragsschluss und Korrektur
 Die Kursdarstellung ist eine Einladung zur Bestellung. Eingaben können bis zum Absenden berichtigt werden. Mit „Zahlungspflichtig bestellen“ wird ein verbindliches Angebot abgegeben. Der Vertrag kommt erst zustande, wenn Stripe die Zahlung erfolgreich bestätigt und die Anbieterin Bestellung und Zugang elektronisch annimmt. Browser-Rückkehr oder ein ungeprüfter Zahlungsstatus genügen nicht.
@@ -88,7 +88,7 @@ Es gilt ausschließlich der unmittelbar vor der Bestellung angezeigte Gesamtprei
 Der Zugang wird erst nach endgültig bestätigter Zahlung freigeschaltet. ${COURSE_ACCESS_DESCRIPTION} „Unbefristet“ bedeutet zeitlich nicht im Voraus begrenzt im Rahmen des fortbestehenden Vertrags und der betriebenen Plattform. Gesetzliche Rechte bei Einstellung oder Änderung bleiben bestehen.
 
 8. Lernpfad und Tests
-Die Lektionen werden in Reihenfolge bearbeitet. Vor- und Zurückspulen ist erlaubt. Ab einer validierten höchsten Videoposition von mindestens 90 Prozent wird der Test angeboten. Jeder Test hat fünf Fragen, vier Optionen je Frage und genau eine richtige Antwort. Vier richtige Antworten bestehen den Test; Wiederholungen sind kostenlos. Nach Bestehen wird die nächste Lektion freigeschaltet. Nach Abschluss bleiben Inhalte erneut aufrufbar.
+Die Lektionen werden in Reihenfolge bearbeitet. Vor- und Zurückspulen ist erlaubt. Ab einer bestätigten Videoposition von mindestens 90 Prozent werden die vier Praxisaufgaben der Lektion freigeschaltet. Wenn alle vier Aufgaben gelöst und der Abschluss gespeichert ist, kann der Wissenstest begonnen werden. Bereits bestandene oder anerkannte Lektionen bleiben abgeschlossen. Jeder Test hat fünf Fragen, vier Optionen je Frage und genau eine richtige Antwort. Vier richtige Antworten bestehen den Test; Wiederholungen sind kostenlos. Nach Bestehen wird die nächste Lektion freigeschaltet. Nach Abschluss bleiben Inhalte erneut aufrufbar.
 
 9. Zertifikat
 Nach allen sieben bestandenen Lektionen kann einmalig ein persönliches Zertifikat erzeugt werden. Vorher müssen Vor- und Nachname ausdrücklich bestätigt werden. Das ausgestellte Zertifikat ist im Selbstbedienungsbereich unveränderlich. Korrekturen erfolgen nur nach Supportprüfung und gegebenenfalls gegen vorher mitgeteilte Bearbeitungsgebühr; zwingende Berichtigungs- und Mängelrechte bleiben unberührt. Der Kurszugang bleibt erhalten.

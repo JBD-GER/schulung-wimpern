@@ -2,12 +2,12 @@
 
 ## Vertrauensgrenzen
 
-Der Browser ist grundsätzlich nicht vertrauenswürdig. Er erhält nur veröffentlichte Fragen ohne Lösungsschlüssel, kurzlebige Video-Playback-Tokens und Daten der eigenen angemeldeten Person. Folgende Entscheidungen fallen ausschließlich serverseitig:
+Der Browser ist grundsätzlich nicht vertrauenswürdig. Er erhält veröffentlichte Quizfragen ohne Lösungsschlüssel, die Übungen mit Lösungshilfen für unmittelbares Feedback, kurzlebige Video-Playback-Tokens und Daten der eigenen angemeldeten Person. Der Server entscheidet über die folgenden Schritte.
 
 - aktuelle Produkt- und Preisdaten aus Stripe
 - Authentifizierung, Rollen- und Enrollment-Prüfung
 - Freischaltung nach signaturgeprüftem Zahlungsereignis
-- Zusammenführen angesehener Videozeitbereiche
+- Bestätigung der erreichten Videoposition und Prüfung der Praxisaufgaben
 - Quizbewertung und nächste freigeschaltete Lektion
 - Kursabschluss, Zertifikatsausstellung und E-Mail-Ereignisse
 - Adminberechtigungen und Audit-Protokollierung
@@ -27,13 +27,27 @@ Der historische Order-first-POST ist mit HTTP 410 stillgelegt. Nur GET-Status un
 
 ## Lernlogik
 
-`lesson_progress.watched_seconds` speichert monoton den höchsten erreichten Abspielpunkt; Vorspulen ist damit ausdrücklich erlaubt. `watched_ranges` bleibt aus Kompatibilitätsgründen als abgeleiteter Bereich von Sekunde 0 bis zu diesem Punkt erhalten. Der Quizstart wird serverseitig erst ab dem konfigurierten Schwellwert (Standard 90 %) erlaubt. Video-Sitzungen, Fortschritt und Quizversuche tragen die Kursversion; Nachweise einer früheren Version werden nicht still für eine neue Fassung weiterverwendet. Nach einem belegten Kursabschluss bleibt der vollständige Kurs als schreibgeschützte Wiederholung zugänglich; dabei entstehen weder neue Fortschrittsdaten noch neue Quizversuche.
+### Video und Praxis
+
+`lesson_progress.watched_seconds` speichert den höchsten erreichten Abspielpunkt. Vorspulen bleibt erlaubt. Neue Videos starten bei null. Angefangene Videos setzen an der gespeicherten Stelle fort. Die Datenbank bestätigt das Erreichen der Videogrenze (standardmäßig 90 %). Dann öffnet sich die interaktive Übung.
+
+Die Kursverwaltung kann die Lektionsreihenfolge ändern. Darum wählt die Anwendung die Übung anhand des ursprünglichen Lektions-Slugs aus. Der Browser erhält Lösungshilfen für den Übungsmodus. `POST /api/practice/[lessonId]` prüft die Sitzung, den Kurszugang, die Freischaltung und die vollständige Lösungsfolge erneut auf dem Server. Die Funktion `record_lesson_practice` prüft den aktuellen Videonachweis unter derselben Transaktionssperre wie die Quizabgabe. Sie speichert einmalig den Zeitpunkt in `lesson_progress.practice_completed_at`. Einzelantworten werden für die Übung nicht aufbewahrt. Der Kontodatenexport enthält den Zeitpunkt.
+
+### Einführung und Bestandsschutz
+
+Die Migration `20261218112748_lesson_practice.sql` muss vor der neuen App-Version im vorgesehenen Projekt eingespielt werden. Die bestehende Leseberechtigung mit RLS gilt auch für das neue Feld. Nur der Dienstzugang darf die Speicherfunktion aufrufen. Der Quizstart und ein Trigger in der Abgabetransaktion prüfen die Übungen. Wer beim Wechsel einen noch offenen Test hat, lädt die Lektion neu und schließt zunächst die Übungen ab.
+
+Bestehende Quizabschlüsse und importierte Abschlüsse bleiben gültig. Die Migration trägt für diese Personen keine fiktiven Übungsdaten ein. Nach einem Versionswechsel setzt der erste Videofortschritt den Übungsnachweis zurück. Ein belegter Kursabschluss öffnet den Kurs weiterhin zur schreibgeschützten Wiederholung. Auch die Admin-Vorschau speichert keine Lerndaten.
+
+### Wissenstest
 
 Beim Quizstart erhält der Browser Fragen und zufällig sortierte Optionen, aber weder `is_correct` noch einen Lösungsschlüssel. Die Abgabe akzeptiert exakt eine bekannte Option je Frage, bewertet mit einem privilegierten Serverclient und speichert einen unveränderlichen Versuchssnapshot. Vier oder fünf richtige Antworten schließen die Lektion ab.
 
 ## Zertifikate
 
 Beim siebten bestandenen Quiz prüft eine atomare Datenbankfunktion alle sieben Lektionen derselben aktuellen Kursversion und speichert einen unveränderlichen `course_completion_snapshot`. Dieser Abschlussbeleg bleibt maßgeblich, auch wenn danach eine neue Kursversion veröffentlicht wird. Er erzeugt noch kein Zertifikat: Die Teilnehmerin muss den gedruckten Vor- und Nachnamen zuerst ausdrücklich bestätigen. Die unveränderliche Bestätigung ist an Snapshot, Kursversion und Profilidentität gebunden; erst danach darf genau eine Zertifikatszeile angelegt werden. Technisch fehlgeschlagene Erstellungsversuche verwenden dieselbe Zeile idempotent weiter. Finalisierte Zertifikatsinhalte bleiben unveränderlich. Legacy-Zertifikate laufen getrennt über eine auditierte manuelle Evidenzprüfung und besitzen absichtlich keinen automatisch erzeugten Snapshot.
+
+Neue Zertifikate werden als einseitige A4-Querformat-PDFs mit Vektorgrafiken und eingebetteten Schriftteilen erzeugt. Die gesicherte Vorschau berechnet den Namensumbruch mit denselben Schriftmetriken. Cormorant Garamond steht unter der SIL Open Font License in `public/brand/certificate/OFL.txt`. Die Liniengrafik, das Kurslogo und der QR-Code stammen aus dem PDF-Generator. Die optionale Unterschrift erscheint nur mit konfigurierter Bilddatei. Die öffentliche Musteransicht enthält fiktive Daten und verweist lediglich auf die allgemeine Prüfseite. Bereits erstellte Dateien behalten ihr ursprüngliches Layout.
 
 PDF, SHA-256-Hash, zufällige Zertifikatsnummer und privater Storage-Key werden gespeichert. Öffentliche Prüfungen geben standardmäßig nur Status, Kurs, Nummer, Datum und optional freigegebene Initialen aus.
 

@@ -11,6 +11,8 @@ type GoogleAdsBrowser = Window & {
   gtag?: (...args: unknown[]) => void;
 };
 
+const conversionId = "start_0123456789abcdef0123456789abcdef";
+const purchaseId = "e6cfa4a3-03e2-4c0c-8301-fa973760e671";
 const consent: PrivacyConsent = {
   version: "cookies-google-ads-v1",
   necessary: true,
@@ -65,19 +67,113 @@ describe("Google Ads Conversion-Tracking", () => {
     vi.unstubAllEnvs();
   });
 
+  it("ordnet den beiden Netto-Ereignissen die richtigen neuen Google-Ads-Ziele zu", async () => {
+    const ads = await import("@/lib/client/google-ads");
+    expect(ads.GOOGLE_ADS_PURCHASE_DESTINATION).toBe(
+      "AW-17687107752/CYkbCMihnM8dEKix7_FB",
+    );
+    expect(ads.GOOGLE_ADS_BEGIN_CHECKOUT_DESTINATION).toBe(
+      "AW-17687107752/mBgxCKulnM8dEKix7_FB",
+    );
+  });
+
   it("lädt ohne Marketing-Einwilligung weder Google noch eine Conversion", async () => {
     const { trackGoogleAdsBeginCheckout } =
       await import("@/lib/client/google-ads");
 
     await expect(
       trackGoogleAdsBeginCheckout({
-        sessionId: "cs_live_ohne_einwilligung",
+        conversionId,
         value: 149,
         currency: "EUR",
       }),
     ).resolves.toBe(false);
     expect(document.getElementById("swv-google-ads-tag")).toBeNull();
     expect((window as GoogleAdsBrowser).dataLayer).toBeUndefined();
+    expect(window.sessionStorage.length).toBe(0);
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  it("setzt schon vor der Auswahl alle vier Signale lokal auf denied, ohne das Skript zu laden", async () => {
+    const { syncGoogleAdsConsent } = await import("@/lib/client/google-ads");
+    await syncGoogleAdsConsent(null);
+    await syncGoogleAdsConsent({ marketing: false });
+    expect(commands()).toEqual([
+      [
+        "consent",
+        "default",
+        {
+          analytics_storage: "denied",
+          ad_personalization: "denied",
+          ad_storage: "denied",
+          ad_user_data: "denied",
+        },
+      ],
+    ]);
+    expect(document.getElementById("swv-google-ads-tag")).toBeNull();
+  });
+
+  it("verwirft Stripe-IDs, Testdaten ohne gültige Werte und Ereignisse auf fremden Hosts", async () => {
+    setConsent(true);
+    const { trackGoogleAdsBeginCheckout, trackGoogleAdsPurchase } =
+      await import("@/lib/client/google-ads");
+    const valid = { conversionId, value: 100.17, currency: "EUR" };
+    await expect(
+      trackGoogleAdsBeginCheckout({
+        ...valid,
+        conversionId: "cs_live_private",
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      trackGoogleAdsPurchase({ ...valid, transactionId: "cs_live_private" }),
+    ).resolves.toBe(false);
+    await expect(
+      trackGoogleAdsBeginCheckout({ ...valid, value: 0 }),
+    ).resolves.toBe(false);
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://example.test");
+    await expect(trackGoogleAdsBeginCheckout(valid)).resolves.toBe(false);
+    await expect(
+      trackGoogleAdsPurchase({ ...valid, transactionId: purchaseId }),
+    ).resolves.toBe(false);
+    expect(window.sessionStorage.length).toBe(0);
+    expect(window.localStorage.length).toBe(0);
+    expect(commands()).toEqual([]);
+    expect(document.getElementById("swv-google-ads-tag")).toBeNull();
+  });
+
+  it("verwirft beim Widerruf unbestätigte Starts und Käufe auch bei blockiertem Tag", async () => {
+    setConsent(true);
+    const {
+      syncGoogleAdsConsent,
+      trackGoogleAdsPurchase,
+      trackGoogleAdsBeginCheckout,
+    } = await import("@/lib/client/google-ads");
+    const start = trackGoogleAdsBeginCheckout({
+      conversionId,
+      currency: "EUR",
+      value: 100,
+    });
+    const result = trackGoogleAdsPurchase({
+      transactionId: purchaseId,
+      currency: "EUR",
+      value: 100,
+    });
+    expect(commands().filter(([name]) => name === "event")).toHaveLength(2);
+    window.sessionStorage.setItem("swv:google-ads:v2:begin-checkout:abc", "1");
+    window.localStorage.setItem("swv:google-ads:v2:purchase:abc", "1");
+    window.localStorage.setItem("other", "preserve");
+    (window as GoogleAdsBrowser).gtag = () => {
+      throw new Error("blocked");
+    };
+    setConsent(false);
+    await syncGoogleAdsConsent();
+    await expect(start).resolves.toBe(false);
+    await expect(result).resolves.toBe(false);
+    expect(commands().some(([name]) => name === "event")).toBe(false);
+    expect(document.getElementById("swv-google-ads-tag")).toBeNull();
+    expect(window.sessionStorage.length).toBe(0);
+    expect(window.localStorage.length).toBe(1);
+    expect(window.localStorage.getItem("other")).toBe("preserve");
   });
 
   it("setzt Consent Mode v2 vor dem einmaligen Laden des Google-Tags", async () => {
@@ -125,7 +221,7 @@ describe("Google Ads Conversion-Tracking", () => {
     expect(document.querySelectorAll("#swv-google-ads-tag")).toHaveLength(1);
   });
 
-  it("sendet den Checkout-Start höchstens einmal pro Stripe-Sitzung", async () => {
+  it("sendet den Start je Vorgang nur einmal, auch bei einer neuen Stripe-Sitzung", async () => {
     setConsent(true);
     const {
       GOOGLE_ADS_BEGIN_CHECKOUT_DESTINATION,
@@ -138,12 +234,14 @@ describe("Google Ads Conversion-Tracking", () => {
     installGoogleTagProcessor();
 
     const conversion = {
-      sessionId: "cs_live_checkout_123456",
-      value: 149,
+      conversionId,
+      value: 100.17,
       currency: "eur",
     };
     await expect(trackGoogleAdsBeginCheckout(conversion)).resolves.toBe(true);
-    await expect(trackGoogleAdsBeginCheckout(conversion)).resolves.toBe(false);
+    await expect(
+      trackGoogleAdsBeginCheckout({ ...conversion, value: 125.21 }),
+    ).resolves.toBe(false);
 
     vi.resetModules();
     const reloadedTracking = await import("@/lib/client/google-ads");
@@ -159,7 +257,8 @@ describe("Google Ads Conversion-Tracking", () => {
     expect(events[0]?.[2]).toEqual(
       expect.objectContaining({
         send_to: GOOGLE_ADS_BEGIN_CHECKOUT_DESTINATION,
-        value: 149,
+        transaction_id: conversionId,
+        value: 100.17,
         currency: "EUR",
         event_callback: expect.any(Function),
         event_timeout: 2_000,
@@ -175,13 +274,21 @@ describe("Google Ads Conversion-Tracking", () => {
     } = await import("@/lib/client/google-ads");
 
     const conversion = trackGoogleAdsBeginCheckout({
-      sessionId: "cs_live_cold_tag_123456",
+      conversionId,
       value: 149,
       currency: "EUR",
     });
     const event = commands().find(
       (command) => command[0] === "event" && command[1] === "conversion",
     );
+    await expect(
+      trackGoogleAdsBeginCheckout({
+        conversionId,
+        value: 149,
+        currency: "EUR",
+      }),
+    ).resolves.toBe(false);
+    expect(commands().filter(([name]) => name === "event")).toHaveLength(1);
     expect(event?.[2]).toEqual(
       expect.objectContaining({
         send_to: GOOGLE_ADS_BEGIN_CHECKOUT_DESTINATION,
@@ -205,22 +312,21 @@ describe("Google Ads Conversion-Tracking", () => {
     await ready;
     installGoogleTagProcessor();
 
-    const sessionId = "cs_live_v1_retry_123456";
     window.sessionStorage.setItem(
-      `swv:google-ads:begin-checkout:${sessionId}`,
+      `swv:google-ads:begin-checkout:${conversionId}`,
       "1",
     );
 
     await expect(
       trackGoogleAdsBeginCheckout({
-        sessionId,
+        conversionId,
         value: 149,
         currency: "EUR",
       }),
     ).resolves.toBe(true);
     expect(
       window.sessionStorage.getItem(
-        `swv:google-ads:v2:begin-checkout:${sessionId}`,
+        `swv:google-ads:v2:begin-checkout:${conversionId}`,
       ),
     ).toBe("1");
   });
@@ -280,7 +386,7 @@ describe("Google Ads Conversion-Tracking", () => {
 
     try {
       const conversion = {
-        sessionId: "cs_live_retry_123456",
+        conversionId,
         value: 149,
         currency: "EUR",
       };
@@ -312,7 +418,7 @@ describe("Google Ads Conversion-Tracking", () => {
       await expect(ignoredAttempt).resolves.toBe(false);
       expect(
         window.localStorage.getItem(
-          `swv:google-ads:v1:pending-purchase:${transactionId}`,
+          `swv:google-ads:v2:pending-purchase:${transactionId}`,
         ),
       ).not.toBeNull();
 
@@ -320,12 +426,141 @@ describe("Google Ads Conversion-Tracking", () => {
       await vi.advanceTimersByTimeAsync(15_000);
       expect(
         window.localStorage.getItem(
-          `swv:google-ads:v1:pending-purchase:${transactionId}`,
+          `swv:google-ads:v2:pending-purchase:${transactionId}`,
         ),
       ).toBeNull();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("holt einen nicht geladenen Start nach Rückkehr einmal mit der unveränderten Vorgangskennung nach", async () => {
+    setConsent(true);
+    const {
+      trackGoogleAdsBeginCheckout,
+      GOOGLE_ADS_BEGIN_CHECKOUT_DESTINATION,
+    } = await import("@/lib/client/google-ads");
+    vi.useFakeTimers();
+    try {
+      const start = trackGoogleAdsBeginCheckout({
+        conversionId,
+        value: 100.17,
+        currency: "eur",
+      });
+      document
+        .getElementById("swv-google-ads-tag")
+        ?.dispatchEvent(new Event("error"));
+      await expect(start).resolves.toBe(false);
+      expect(commands().filter(([name]) => name === "event")).toHaveLength(0);
+      const key = `swv:google-ads:v2:pending-begin-checkout:${conversionId}`;
+      expect(window.sessionStorage.getItem(key)).toBeTruthy();
+      expect(window.localStorage.length).toBe(0);
+
+      vi.resetModules();
+      const reloaded = await import("@/lib/client/google-ads");
+      installGoogleTagProcessor();
+      const ready = reloaded.syncGoogleAdsConsent();
+      finishScriptLoad();
+      await ready;
+      await expect(reloaded.retryPendingGoogleAdsConversions()).resolves.toBe(
+        1,
+      );
+      await expect(reloaded.retryPendingGoogleAdsConversions()).resolves.toBe(
+        0,
+      );
+      expect(window.sessionStorage.getItem(key)).toBeNull();
+      expect(commands().filter(([name]) => name === "event")).toEqual([
+        [
+          "event",
+          "conversion",
+          expect.objectContaining({
+            send_to: GOOGLE_ADS_BEGIN_CHECKOUT_DESTINATION,
+            transaction_id: conversionId,
+            value: 100.17,
+            currency: "EUR",
+          }),
+        ],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("wiederholt keine alten Bruttowerte, fremden Einträge, abgelaufenen oder bestätigten Käufe", async () => {
+    setConsent(true);
+    const {
+      retryPendingGoogleAdsConversions,
+      syncGoogleAdsConsent,
+      trackGoogleAdsPurchase,
+    } = await import("@/lib/client/google-ads");
+    const ready = syncGoogleAdsConsent();
+    finishScriptLoad();
+    await ready;
+    installGoogleTagProcessor();
+    const alreadySent = "e6cfa4a3-03e2-4c0c-8301-fa973760e672";
+    const expired = "e6cfa4a3-03e2-4c0c-8301-fa973760e673";
+    const purchase = {
+      kind: "purchase",
+      value: 100.17,
+      currency: "EUR",
+      createdAt: Date.now(),
+    };
+    const prefix = "swv:google-ads:v2:pending-purchase:";
+    window.localStorage.setItem(
+      `swv:google-ads:v1:pending-purchase:${purchaseId}`,
+      JSON.stringify({
+        transactionId: purchaseId,
+        value: 119.2,
+        currency: "EUR",
+        createdAt: Date.now(),
+      }),
+    );
+    window.localStorage.setItem(
+      `swv:google-ads:v2:purchase:${alreadySent}`,
+      "1",
+    );
+    window.localStorage.setItem(
+      prefix + alreadySent,
+      JSON.stringify({ ...purchase, reference: alreadySent }),
+    );
+    window.localStorage.setItem(
+      prefix + expired,
+      JSON.stringify({
+        ...purchase,
+        reference: expired,
+        createdAt: Date.now() - 91 * 86400_000,
+      }),
+    );
+    window.localStorage.setItem(
+      prefix + "different",
+      JSON.stringify({ ...purchase, reference: purchaseId }),
+    );
+    window.sessionStorage.setItem(
+      `swv:google-ads:v2:pending-begin-checkout:${conversionId}`,
+      JSON.stringify({
+        ...purchase,
+        reference: conversionId,
+        kind: "begin-checkout",
+        createdAt: Date.now() - 49 * 3600_000,
+      }),
+    );
+    await expect(retryPendingGoogleAdsConversions()).resolves.toBe(0);
+    expect(window.localStorage.length).toBe(1);
+    expect(window.sessionStorage.length).toBe(0);
+    await expect(
+      trackGoogleAdsPurchase({ ...purchase, transactionId: alreadySent }),
+    ).resolves.toBe(false);
+    expect(commands().filter(([name]) => name === "event")).toHaveLength(0);
+    await expect(
+      trackGoogleAdsPurchase({ ...purchase, transactionId: purchaseId }),
+    ).resolves.toBe(true);
+    expect(commands().filter(([name]) => name === "event")).toEqual([
+      [
+        "event",
+        "conversion",
+        expect.objectContaining({ value: 100.17, transaction_id: purchaseId }),
+      ],
+    ]);
   });
 
   it("stoppt Events nach Widerruf der Marketing-Einwilligung", async () => {

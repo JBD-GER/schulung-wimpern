@@ -21,9 +21,14 @@ describe("SiteHeader", () => {
     mobileMenu.open = true;
     expect(mobileMenu).toHaveAttribute("open");
 
-    await user.click(
-      within(mobileNavigation).getByRole("link", { name: "Schulung" }),
-    );
+    const course = within(mobileNavigation).getByRole("link", {
+      name: "Der Kurs",
+    });
+    expect(course).toHaveAttribute("href", "/weiterbildung");
+    course.addEventListener("click", (event) => event.preventDefault(), {
+      once: true,
+    });
+    await user.click(course);
 
     expect(mobileMenu).not.toHaveAttribute("open");
   });

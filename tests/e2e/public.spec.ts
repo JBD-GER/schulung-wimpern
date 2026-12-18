@@ -1,11 +1,37 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import {
+  CONSENT_COOKIE,
+  cookieConsentVersion,
+  serializePrivacyConsent,
+} from "../../src/lib/privacy-consent";
+
+test.beforeEach(async ({ context, baseURL }) => {
+  // Public flows start after rejection. Test the first visit separately and
+  // never create live consent records as part of the browser tests.
+  await context.addCookies([
+    {
+      url: baseURL!,
+      name: CONSENT_COOKIE,
+      value: encodeURIComponent(
+        serializePrivacyConsent({
+          version: cookieConsentVersion(),
+          necessary: true,
+          analytics: false,
+          marketing: false,
+          updatedAt: new Date().toISOString(),
+        }),
+      ),
+    },
+  ]);
+});
 
 test("Startseite hat eine H1 und keinen horizontalen Überlauf", async ({
   page,
 }) => {
   await page.goto("/");
   await expect(page.locator("h1")).toHaveCount(1);
+  await page.evaluate(() => document.fonts.ready);
   const overflow = await page.evaluate(
     () =>
       document.documentElement.scrollWidth >
@@ -102,3 +128,110 @@ test("Sitemap enthält keine persönlichen oder administrativen Seiten", async (
     expect(sitemap).not.toContain(path);
   }
 });
+
+test("Die Detailseite zeigt das Zertifikat zuerst und die Kursleiterin nach den FAQ", async ({
+  page,
+}) => {
+  await page.goto("/weiterbildung");
+  const order = [
+    "zertifikat",
+    "lernplattform",
+    "probelektion",
+    "inhalte",
+    "online-schulung",
+    "faq",
+    "lea",
+  ];
+  const sections = page.locator(order.map((id) => `main #${id}`).join(", "));
+  await expect(sections).toHaveCount(order.length);
+  expect(
+    await sections.evaluateAll((nodes) => nodes.map((node) => node.id)),
+  ).toEqual(order);
+  const certificate = page.locator("#zertifikat img");
+  await certificate.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() =>
+      certificate.evaluate((node: HTMLImageElement) => node.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  await expect(page.locator("#online-schulung h2")).toContainText(
+    "Wimpernverlängerung online lernen",
+  );
+});
+
+test("Kursdetails öffnen die ausgewählte Lektion und zeigen die Bewertung als Text", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .locator("#inhalte")
+    .getByRole("link", { name: /Kundinnen gewinnen/ })
+    .click();
+  await expect(page).toHaveURL(
+    /weiterbildung\?lektion=kundinnen-gewinnen#kundinnen-gewinnen$/,
+  );
+  await expect(page.locator("#kundinnen-gewinnen details[open]")).toHaveCount(
+    1,
+  );
+  await expect(page.locator("#kundinnen-gewinnen")).toContainText(
+    "Nina zum Erstgespräch einladen",
+  );
+  const rating = page.getByText("48 Bewertungen", { exact: true });
+  await expect(rating).toBeVisible();
+  expect(await rating.evaluate((e) => e.closest("a, button"))).toBeNull();
+  await expect(rating.locator("..").locator("svg")).toHaveCount(5);
+});
+
+for (const path of ["/", "/weiterbildung"]) {
+  test(
+    "Dashboard-Einblicke, Vergrößerung und Bildwechsel auf " + path,
+    async ({ page }) => {
+      await page.goto(path);
+      const section = page.getByRole("region", {
+        name: "Einblick ins Dashboard",
+      });
+      for (const name of ["Praxis", "Abschluss", "Lernstand"]) {
+        await section.getByRole("button", { name, exact: true }).click();
+        await expect(
+          section.getByRole("button", { name, exact: true }),
+        ).toHaveAttribute("aria-pressed", "true");
+        const screenshot = section
+          .getByRole("button", { name: "Dashboard vergrößern" })
+          .locator("img");
+        await screenshot.scrollIntoViewIfNeeded();
+        await expect
+          .poll(() =>
+            screenshot.evaluate((e: HTMLImageElement) => e.naturalWidth),
+          )
+          .toBeGreaterThan(0);
+        const isPhone = (page.viewportSize()?.width ?? 0) < 640;
+        expect(
+          await screenshot.evaluate((e: HTMLImageElement) =>
+            e.currentSrc.includes("mobile"),
+          ),
+        ).toBe(isPhone);
+        await section
+          .getByRole("button", { name: "Dashboard vergrößern" })
+          .click();
+        const modal = page.getByRole("dialog", {
+          name: "Ansicht des Lernbereichs",
+        });
+        await expect(modal).toBeVisible();
+        await expect(modal).toContainText(name);
+        await modal.getByRole("button", { name: "Ansicht schließen" }).click();
+        await expect(modal).toBeHidden();
+      }
+      const gallery = page.getByRole("figure", {
+        name: "Einblicke in die Schulung",
+      });
+      const original = await gallery.locator("img").getAttribute("alt");
+      await gallery.getByRole("button", { name: "Nächstes Bild" }).click();
+      await expect(gallery.locator("img")).not.toHaveAttribute(
+        "alt",
+        original!,
+      );
+      await gallery.getByRole("button", { name: "Vorheriges Bild" }).click();
+      await expect(gallery.locator("img")).toHaveAttribute("alt", original!);
+    },
+  );
+}

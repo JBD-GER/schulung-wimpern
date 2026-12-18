@@ -1,7 +1,9 @@
 import "server-only";
 
+import { cache } from "react";
 import type { User } from "@supabase/supabase-js";
 
+import { SupabaseConfigError } from "@/lib/env";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -9,7 +11,13 @@ import { authSessionId } from "./auth-sessions";
 import { HttpError } from "./http";
 
 export async function getCurrentUser(): Promise<User | null> {
-  const supabase = await createClient();
+  let supabase: Awaited<ReturnType<typeof createClient>>;
+  try {
+    supabase = await createClient();
+  } catch (error) {
+    if (error instanceof SupabaseConfigError) return null;
+    throw error;
+  }
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) return null;
 
@@ -45,14 +53,17 @@ export async function getCurrentUser(): Promise<User | null> {
   return data.user;
 }
 
-export async function requireUser(): Promise<User> {
+// Deduplicate layout and page checks only within the current React server render.
+export const requireUser = cache(async function requireUser(): Promise<User> {
   const user = await getCurrentUser();
   if (!user)
     throw new HttpError(401, "Bitte melde dich an.", "authentication_required");
   return user;
-}
+});
 
-export async function isAdminUser(user: Pick<User, "id">): Promise<boolean> {
+export const isAdminUser = cache(async function isAdminUser(
+  user: Pick<User, "id">,
+): Promise<boolean> {
   const { data, error } = await getSupabaseAdmin()
     .from("user_roles")
     .select("user_id")
@@ -67,7 +78,7 @@ export async function isAdminUser(user: Pick<User, "id">): Promise<boolean> {
     );
   }
   return Boolean(data);
-}
+});
 
 export async function requireAdmin(): Promise<User> {
   const user = await requireUser();

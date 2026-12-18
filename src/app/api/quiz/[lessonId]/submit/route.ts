@@ -88,6 +88,13 @@ export async function POST(
       target_attempt_id: input.attemptId,
       submitted_answers: input.answers,
     });
+    if (error?.code === "PRA01") {
+      throw new HttpError(
+        403,
+        "Lade die Lektion neu und schließe zuerst die Praxisaufgabe ab.",
+        "practice_incomplete",
+      );
+    }
     if (error?.code === "23514") {
       throw new HttpError(
         409,

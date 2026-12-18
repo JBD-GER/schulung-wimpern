@@ -29,6 +29,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     : [];
   const pages: SitemapPage[] = [
     { path: "/", changeFrequency: "weekly", priority: 1 },
+    { path: "/weiterbildung", changeFrequency: "weekly", priority: 0.95 },
     { path: "/fragen", changeFrequency: "monthly", priority: 0.8 },
     { path: "/kontakt", changeFrequency: "monthly", priority: 0.6 },
     {

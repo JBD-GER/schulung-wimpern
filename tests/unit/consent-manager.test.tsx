@@ -8,7 +8,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const googleAds = vi.hoisted(() => ({
-  retryPurchases: vi.fn(),
+  retryConversions: vi.fn(),
   syncConsent: vi.fn(),
 }));
 
@@ -17,7 +17,7 @@ vi.mock("@vercel/analytics/react", () => ({
 }));
 vi.mock("@/lib/client/analytics", () => ({ trackEvent: vi.fn() }));
 vi.mock("@/lib/client/google-ads", () => ({
-  retryPendingGoogleAdsPurchases: googleAds.retryPurchases,
+  retryPendingGoogleAdsConversions: googleAds.retryConversions,
   syncGoogleAdsConsent: googleAds.syncConsent,
 }));
 
@@ -26,12 +26,33 @@ import {
   protectAnalyticsEvent,
 } from "@/components/privacy/consent-manager";
 
+import {
+  readBrowserPrivacyConsent,
+  serializePrivacyConsent,
+} from "@/lib/privacy-consent";
+
+const version = "cookies-2026-07-21";
+
+function mockReceipt(analytics: boolean, marketing: boolean) {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    const consent = {
+      version,
+      analytics,
+      marketing,
+      necessary: true as const,
+      updatedAt: new Date().toISOString(),
+    };
+    document.cookie = `swv_consent=${encodeURIComponent(serializePrivacyConsent(consent))}; Path=/`;
+    return Response.json({ consent });
+  });
+}
+
 describe("ConsentManager", () => {
   beforeEach(() => {
     cleanup();
     document.cookie = "swv_consent=; Max-Age=0; Path=/";
     vi.restoreAllMocks();
-    googleAds.retryPurchases.mockReset().mockResolvedValue(0);
+    googleAds.retryConversions.mockReset().mockResolvedValue(0);
     googleAds.syncConsent.mockReset().mockResolvedValue(true);
   });
 
@@ -52,21 +73,7 @@ describe("ConsentManager", () => {
   });
 
   it("lädt Vercel Analytics erst nach protokollierter Zustimmung", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          consent: {
-            version: "cookies-2026-07-21",
-            necessary: true,
-            analytics: true,
-            marketing: true,
-            updatedAt: "2026-07-21T18:00:00.000Z",
-          },
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      ),
-    );
-
+    mockReceipt(true, true);
     render(
       <ConsentManager version="cookies-2026-07-21">
         <main>Website</main>
@@ -99,14 +106,92 @@ describe("ConsentManager", () => {
       ),
     );
     await waitFor(() =>
-      expect(googleAds.retryPurchases).toHaveBeenCalledOnce(),
+      expect(googleAds.retryConversions).toHaveBeenCalledOnce(),
     );
 
     window.dispatchEvent(new Event("online"));
 
     await waitFor(() =>
-      expect(googleAds.retryPurchases).toHaveBeenCalledTimes(2),
+      expect(googleAds.retryConversions).toHaveBeenCalledTimes(2),
     );
+  });
+
+  it("verlangt eine aktive Entscheidung und startet nach einem Fehler kein Tracking", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+    render(
+      <ConsentManager version={version}>
+        <main>Website</main>
+      </ConsentManager>,
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(dialog).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Alle akzeptieren" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByTestId("vercel-analytics")).not.toBeInTheDocument();
+    expect(googleAds.syncConsent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ marketing: true }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Nur notwendige" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(readBrowserPrivacyConsent(version)).toMatchObject({
+      analytics: false,
+      marketing: false,
+    });
+  });
+
+  it.each([
+    { option: "Anonyme Statistik", analytics: true, marketing: false },
+    { option: "Google Ads", analytics: false, marketing: true },
+  ])(
+    "aktiviert mit der Auswahl $option nur den gewählten Dienst",
+    async ({ option, analytics, marketing }) => {
+      mockReceipt(analytics, marketing);
+      render(
+        <ConsentManager version={version}>
+          <main>Website</main>
+        </ConsentManager>,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Auswahl anpassen" }),
+      );
+      for (const checkbox of screen.getAllByRole("checkbox"))
+        expect(checkbox).not.toBeChecked();
+      fireEvent.click(screen.getByRole("checkbox", { name: option }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Auswahl speichern" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(!!screen.queryByTestId("vercel-analytics")).toBe(analytics);
+      expect(googleAds.syncConsent).toHaveBeenLastCalledWith(
+        expect.objectContaining({ analytics, marketing }),
+      );
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/privacy/consent",
+        expect.objectContaining({
+          body: JSON.stringify({ analytics, marketing, version }),
+        }),
+      );
+    },
+  );
+
+  it("übernimmt einen Widerruf in einem anderen Tab beim erneuten Anzeigen", async () => {
+    mockReceipt(true, true);
+    render(
+      <ConsentManager version={version}>
+        <main>Website</main>
+      </ConsentManager>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Alle akzeptieren" }),
+    );
+    await screen.findByTestId("vercel-analytics");
+    document.cookie = "swv_consent=; Max-Age=0; Path=/";
+    fireEvent(window, new Event("pageshow"));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByTestId("vercel-analytics")).toBeNull();
+    expect(googleAds.syncConsent).toHaveBeenLastCalledWith(null);
   });
 
   it("blockiert private Seitenaufrufe und anonymisiert erlaubte Funnel-Ereignisse", () => {

@@ -1,7 +1,10 @@
 import "server-only";
 
 import { legacyReviewBlocksNativeCertificateIssuance } from "@/lib/certificate-eligibility";
-import { progressForCourseVersion } from "@/lib/learning-progress";
+import {
+  practiceSatisfied,
+  progressForCourseVersion,
+} from "@/lib/learning-progress";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 import {
@@ -35,6 +38,7 @@ interface ProgressRow {
   course_version: string | null;
   watched_seconds: number;
   video_completed: boolean;
+  practice_completed_at: string | null;
   quiz_passed: boolean;
   legacy_completed: boolean;
   completed_at: string | null;
@@ -132,7 +136,7 @@ export async function getDashboardData() {
     admin
       .from("lesson_progress")
       .select(
-        "lesson_id,course_version,watched_seconds,video_completed,quiz_passed,legacy_completed,completed_at",
+        "lesson_id,course_version,watched_seconds,video_completed,practice_completed_at,quiz_passed,legacy_completed,completed_at",
       )
       .eq("user_id", user.id),
     admin
@@ -239,7 +243,7 @@ export async function getLessonPageData(slug: string) {
   const { data: lesson, error } = await admin
     .from("lessons")
     .select(
-      "id,course_id,position,slug,section_title,title,description,duration_seconds,watch_threshold,status",
+      "id,course_id,position,slug,section_title,title,description,duration_seconds,watch_threshold,status,stream_video_uid",
     )
     .eq("slug", slug)
     .eq("status", "published")
@@ -268,14 +272,16 @@ export async function getLessonPageData(slug: string) {
       .single(),
     admin
       .from("lessons")
-      .select("id,position,slug,title,duration_seconds")
+      .select(
+        "id,course_id,position,slug,section_title,title,description,duration_seconds,watch_threshold,status",
+      )
       .eq("course_id", lesson.course_id)
       .eq("status", "published")
       .order("position"),
     admin
       .from("lesson_progress")
       .select(
-        "lesson_id,course_version,watched_seconds,video_completed,quiz_passed,legacy_completed,completed_at",
+        "lesson_id,course_version,watched_seconds,video_completed,practice_completed_at,quiz_passed,legacy_completed,completed_at",
       )
       .eq("user_id", user.id),
     admin
@@ -323,9 +329,11 @@ export async function getLessonPageData(slug: string) {
   });
   const progress = progressMap.get(lesson.id) ?? null;
   const quizPublished = approvedCount === 5;
+  const { stream_video_uid: streamId, ...metadata } = lesson;
   return {
     lesson: {
-      ...lesson,
+      ...metadata,
+      videoAvailable: Boolean(streamId),
       materials: (materials ?? []).map((material) => ({
         ...material,
         url: `/api/materials/${material.id}/download`,
@@ -337,6 +345,7 @@ export async function getLessonPageData(slug: string) {
     quizAvailable: Boolean(
       progress?.course_version === course!.version &&
       progress?.video_completed &&
+      practiceSatisfied(progress) &&
       quizPublished,
     ),
     quizPublished,
@@ -487,6 +496,7 @@ export async function getCertificateData() {
   return {
     certificate,
     downloadAvailable: certificateDownloadAvailable(certificate),
+    courseCompleted: allLessonsCompleted,
     completedCount: allLessonsCompleted ? 7 : learningDone.size,
     openLessons: allLessonsCompleted
       ? []

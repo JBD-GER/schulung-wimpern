@@ -85,6 +85,49 @@ fehlenden Tax-Registrierungen ist ohne diese fachliche Prüfung kein belastbarer
 Go-live-Nachweis. Der Quellcode kann die steuerliche und handelsrechtliche
 Freigabe der Stripe-Kontoeinstellungen nicht ersetzen.
 
+## Nettowerte für die optionale Conversion-Messung
+
+Der Server zieht vom endgültigen Stripe-Betrag genau einmal den ausgewiesenen
+Steuerbetrag ab. Beide Werte sind ganze Cent. In
+[`amount_total`](https://docs.stripe.com/api/checkout/sessions/object) ist
+der Rabatt bereits berücksichtigt. Bei einem Zahlbetrag von 119,20 € und
+19,03 € ausgewiesener Steuer beträgt der Messwert 10.017 Cent. Diese
+Beispielrechnung setzt keinen festen Steuersatz voraus. Die Anzeige,
+Rechnung und Abbuchung verwenden weiter die originalen Stripe-Beträge.
+
+- **Checkout-Start.** Eine offene Live-Session liefert bei vollständiger
+  Preisberechnung `totals.conversionValueCents` und `totals.conversionId`.
+  Die ID entsteht aus der bestätigten lokalen Checkout-ID. Ein Ersatz der
+  Stripe-Session nach Eingabe eines Rabattcodes ändert diese ID nicht. Der
+  Start wird einmal beim Auslösen der Zahlung nach der Eingabeprüfung
+  direkt vor `checkout.confirm()` gemessen.
+- **Kauf.** Beide Bestätigungswege liefern `order.conversionValueCents` und
+  `order.transactionId`. Der Server prüft den gespeicherten Zahlungseingang,
+  die Stripe-Live-Session und den zur Bestellung gehörenden aktiven oder
+  abgeschlossenen Kaufzugang. Beim Kauf zählt der tatsächlich abgerechnete
+  Nettowert einschließlich später eingelöster Rabatte. Eine zweite Zahlung
+  ohne eigenen Zugang erhält keinen Messwert. Die Erstmeldung ist auf
+  die ersten 48 Stunden nach der Zahlung begrenzt, damit das spätere
+  Öffnen alter Bestellbestätigungen keinen neuen Kauf auslöst.
+- **Keine eindeutige Grundlage.** Der Wert bleibt `null` bei fehlenden oder
+  unplausiblen Beträgen, nicht abgeschlossener Steuerberechnung, Testmodus
+  oder fremder Währung. Ausstehende, fehlgeschlagene, erstattete und
+  strittige Bestellungen lösen keine neue Kaufmessung aus. Nachträgliche
+  Rückerstattungen korrigieren bereits gesendete Ereignisse nicht automatisch.
+- **Steuerbetrag null Cent.** Hierfür muss Stripe die automatische
+  Steuerberechnung abgeschlossen haben. Manche älteren Bestellungen
+  speichern auch bei fehlender Steueraufschlüsselung eine Null. Daher
+  prüft der Server für diese Kaufwerte die zugehörige Session erneut.
+  Bei einem Fehler, abweichenden Beträgen oder dem Hinweis
+  `not_collecting` bzw. `not_supported` entfällt der Messwert.
+  Die Bestellbestätigung bleibt verfügbar.
+
+Der Browser darf nur bei entsprechender Einwilligung ein Ereignis mit
+positivem Messwert senden. Den Betrag teilt er dafür einmalig durch 100.
+Die lokalen Tests verwenden ausschließlich simulierte Stripe- und
+Bestelldaten. Eine echte Rechnung, Registrierung und Steuerkonfiguration
+lassen sich damit nicht überprüfen.
+
 ## Lokaler Test
 
 ```bash

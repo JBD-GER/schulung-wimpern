@@ -1,5 +1,12 @@
 import type { Metadata } from "next";
-import { Clock3, Mail, MessageSquareText, ShieldCheck } from "lucide-react";
+import {
+  Clock3,
+  Mail,
+  MessageSquareText,
+  Phone,
+  ShieldCheck,
+} from "lucide-react";
+import { contactPhone } from "@/lib/contact-phone";
 import Link from "next/link";
 import { ContactForm } from "@/components/marketing/contact-form";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
@@ -24,6 +31,7 @@ export const metadata: Metadata = {
 
 export default function ContactPage() {
   const supportEmail = process.env.SUPPORT_EMAIL;
+  const phone = contactPhone();
 
   return (
     <MarketingShell>
@@ -46,9 +54,20 @@ export default function ContactPage() {
             Kontakt zur Schulung Wimpernverlängerung
           </h1>
           <p className="mt-6 max-w-2xl text-base leading-8 text-muted sm:text-lg">
-            Du hast eine Frage zur Schulung, zur Buchung oder zu deinem Zugang?
-            Sende uns dein Anliegen über das Formular.
+            Du hast eine Frage zur Schulung, zur Buchung oder zu deinem Zugang?{" "}
+            {phone
+              ? "Ruf uns an oder schreib uns über das Formular."
+              : "Schreib uns über das Formular."}
           </p>
+          {phone && (
+            <a
+              href={phone.href}
+              className="mt-3 inline-flex min-h-12 items-center gap-3 rounded-full bg-navy px-6 font-bold text-white hover:underline"
+            >
+              <Phone className="size-4" aria-hidden />
+              {phone.display}
+            </a>
+          )}
         </Container>
       </section>
 

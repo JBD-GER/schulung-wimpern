@@ -1,3 +1,4 @@
+import s from "./academy.module.css";
 import type { ReactNode } from "react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
@@ -12,7 +13,9 @@ export function MarketingShell({ children }: { children: ReactNode }) {
         Zum Hauptinhalt
       </a>
       <SiteHeader />
-      <main id="hauptinhalt">{children}</main>
+      <main id="hauptinhalt" className={s.school}>
+        {children}
+      </main>
       <SiteFooter />
     </div>
   );

@@ -1,15 +1,7 @@
 "use client";
 
 import { Analytics, type BeforeSendEvent } from "@vercel/analytics/react";
-import {
-  BadgeEuro,
-  BarChart3,
-  Check,
-  ChevronDown,
-  ShieldCheck,
-  X,
-} from "lucide-react";
-import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   createContext,
   type ReactNode,
@@ -17,17 +9,19 @@ import {
   useContext,
   useEffect,
   useState,
+  useRef,
 } from "react";
 
-import { Button } from "@/components/ui/button";
+import { ConsentDialog } from "./consent-dialog";
 import { trackEvent } from "@/lib/client/analytics";
 import {
-  retryPendingGoogleAdsPurchases,
+  retryPendingGoogleAdsConversions,
   syncGoogleAdsConsent,
 } from "@/lib/client/google-ads";
 import {
   CONSENT_UPDATED_EVENT,
   readBrowserPrivacyConsent,
+  restrictBrowserPrivacyConsent,
   type PrivacyConsent,
 } from "@/lib/privacy-consent";
 
@@ -41,7 +35,16 @@ type ConsentContextValue = {
 
 const ConsentContext = createContext<ConsentContextValue | null>(null);
 
+// These pages must remain readable before the visitor decides.
+const legalPaths = new Set([
+  "/datenschutz",
+  "/impressum",
+  "/agb",
+  "/cookie-einstellungen",
+]);
+
 const privatePaths = [
+  "/aufgaben",
   "/admin",
   "/dashboard",
   "/profil",
@@ -94,21 +97,40 @@ export function ConsentManager({
   const [consent, setConsent] = useState<PrivacyConsent | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const [analyticsChoice, setAnalyticsChoice] = useState(false);
-  const [marketingChoice, setMarketingChoice] = useState(false);
+  const pathname = usePathname();
+  const channel = useRef<BroadcastChannel | null>(null);
+  const localRefusal = useRef<PrivacyConsent | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const stored = readBrowserPrivacyConsent(version);
-      setConsent(stored);
-      setAnalyticsChoice(stored?.analytics ?? false);
-      setMarketingChoice(stored?.marketing ?? false);
+    const refresh = () => {
+      const stored = readBrowserPrivacyConsent(version) ?? localRefusal.current;
+      setConsent((current) =>
+        current?.updatedAt === stored?.updatedAt &&
+        current?.marketing === stored?.marketing &&
+        current?.analytics === stored?.analytics
+          ? current
+          : stored,
+      );
       setLoaded(true);
-    }, 0);
-    return () => window.clearTimeout(timer);
+    };
+    const timer = window.setTimeout(refresh, 0);
+    if (window.BroadcastChannel) {
+      channel.current = new BroadcastChannel(CONSENT_UPDATED_EVENT);
+      channel.current.onmessage = refresh;
+    }
+    window.addEventListener("pageshow", refresh);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      channel.current?.close();
+      channel.current = null;
+      window.removeEventListener("pageshow", refresh);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [version]);
 
   useEffect(() => {
@@ -126,31 +148,31 @@ export function ConsentManager({
   useEffect(() => {
     if (!loaded) return;
     let disposed = false;
-    const syncAndRetryPurchases = async () => {
+    const syncAndRetryConversions = async () => {
       const ready = await syncGoogleAdsConsent(consent);
       if (disposed || !ready || consent?.marketing !== true) return;
-      await retryPendingGoogleAdsPurchases();
+      await retryPendingGoogleAdsConversions();
     };
-    const retryPurchases = () => void syncAndRetryPurchases();
-    const retryVisiblePurchases = () => {
-      if (document.visibilityState === "visible") retryPurchases();
+    const retryConversions = () => void syncAndRetryConversions();
+    const retryVisibleConversions = () => {
+      if (document.visibilityState === "visible") retryConversions();
     };
 
-    void syncAndRetryPurchases();
+    void syncAndRetryConversions();
     if (consent?.marketing !== true) {
       return () => {
         disposed = true;
       };
     }
 
-    window.addEventListener("online", retryPurchases);
-    window.addEventListener("pageshow", retryPurchases);
-    document.addEventListener("visibilitychange", retryVisiblePurchases);
+    window.addEventListener("online", retryConversions);
+    window.addEventListener("pageshow", retryConversions);
+    document.addEventListener("visibilitychange", retryVisibleConversions);
     return () => {
       disposed = true;
-      window.removeEventListener("online", retryPurchases);
-      window.removeEventListener("pageshow", retryPurchases);
-      document.removeEventListener("visibilitychange", retryVisiblePurchases);
+      window.removeEventListener("online", retryConversions);
+      window.removeEventListener("pageshow", retryConversions);
+      document.removeEventListener("visibilitychange", retryVisibleConversions);
     };
   }, [consent, loaded]);
 
@@ -158,35 +180,68 @@ export function ConsentManager({
     async (analytics: boolean, marketing: boolean) => {
       setSaving(true);
       setError(null);
+      const restricted = restrictBrowserPrivacyConsent(
+        version,
+        analytics,
+        marketing,
+      );
+      const isRefusal = !analytics && !marketing;
+      if (restricted) {
+        if (!restricted.marketing) void syncGoogleAdsConsent(restricted);
+        setConsent(restricted);
+        if (isRefusal) {
+          localRefusal.current = restricted;
+          setSettingsOpen(false);
+        }
+        channel.current?.postMessage("refresh");
+      }
+
       try {
         const response = await fetch("/api/privacy/consent", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ analytics, marketing, version }),
+          keepalive: true,
+          signal: AbortSignal.timeout(8000),
         });
         const data = (await response.json().catch(() => ({}))) as {
           consent?: PrivacyConsent;
-          message?: string;
         };
-        if (!response.ok || !data.consent) {
-          throw new Error(
-            data.message ??
-              "Deine Auswahl konnte gerade nicht gespeichert werden.",
+        // Require a matching server receipt and readable cookie. Closing the
+        // dialog or a failed request never counts as a new permission.
+        const stored = readBrowserPrivacyConsent(version);
+        if (
+          !response.ok ||
+          !stored ||
+          stored.analytics !== analytics ||
+          stored.marketing !== marketing ||
+          stored.updatedAt !== data.consent?.updatedAt ||
+          data.consent.version !== version ||
+          data.consent.analytics !== analytics ||
+          data.consent.marketing !== marketing
+        ) {
+          setError(
+            response.status === 409
+              ? "Die Cookie-Einstellungen haben sich geändert. Bitte lade die Seite neu."
+              : isRefusal
+                ? "Optionale Dienste bleiben hier aus. Die Auswahl konnte nicht bestätigt werden."
+                : "Die Auswahl konnte nicht gespeichert werden. Versuche es erneut oder nutze nur notwendige Cookies.",
           );
+          return false;
         }
-        setConsent(data.consent);
-        setAnalyticsChoice(data.consent.analytics);
-        setMarketingChoice(data.consent.marketing);
+        localRefusal.current = null;
+        setConsent(stored);
         setSettingsOpen(false);
+        channel.current?.postMessage("refresh");
         window.dispatchEvent(
-          new CustomEvent(CONSENT_UPDATED_EVENT, { detail: data.consent }),
+          new CustomEvent(CONSENT_UPDATED_EVENT, { detail: stored }),
         );
         return true;
-      } catch (saveError) {
+      } catch {
         setError(
-          saveError instanceof Error
-            ? saveError.message
-            : "Deine Auswahl konnte gerade nicht gespeichert werden.",
+          isRefusal
+            ? "Optionale Dienste bleiben hier aus. Die Auswahl konnte nicht bestätigt werden."
+            : "Die Verbindung ist fehlgeschlagen. Versuche es erneut oder nutze nur notwendige Cookies.",
         );
         return false;
       } finally {
@@ -197,11 +252,9 @@ export function ConsentManager({
   );
 
   const openSettings = useCallback(() => {
-    setAnalyticsChoice(consent?.analytics ?? false);
-    setMarketingChoice(consent?.marketing ?? false);
-    setDetailsOpen(true);
+    setError(null);
     setSettingsOpen(true);
-  }, [consent]);
+  }, []);
 
   const consentAwareBeforeSend = useCallback(
     (event: BeforeSendEvent) => {
@@ -211,183 +264,27 @@ export function ConsentManager({
     [version],
   );
 
-  const bannerVisible = loaded && (!consent || settingsOpen);
+  const bannerVisible =
+    loaded && (settingsOpen || (!consent && !legalPaths.has(pathname)));
 
   return (
     <ConsentContext.Provider
       value={{ consent, saving, error, saveConsent, openSettings }}
     >
       {children}
-      {consent?.analytics ? (
+      {consent?.analytics && process.env.NODE_ENV !== "development" ? (
         <Analytics beforeSend={consentAwareBeforeSend} />
       ) : null}
       {bannerVisible ? (
-        <section
-          className="fixed inset-x-3 bottom-3 z-[120] mx-auto max-w-4xl rounded-3xl border border-line bg-white p-5 shadow-[0_24px_80px_rgba(29,39,51,.24)] sm:inset-x-5 sm:bottom-5 sm:p-7"
-          role="dialog"
-          aria-modal="false"
-          aria-labelledby="consent-title"
-          aria-describedby="consent-description"
-        >
-          <div className="flex items-start gap-4">
-            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-navy text-white">
-              <ShieldCheck className="size-5" aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2
-                    id="consent-title"
-                    className="font-serif text-2xl font-semibold text-navy"
-                  >
-                    Deine Privatsphäre
-                  </h2>
-                  <p
-                    id="consent-description"
-                    className="mt-2 max-w-2xl text-sm leading-6 text-muted"
-                  >
-                    Notwendige Speicherungen sichern Login und Checkout. Mit
-                    deiner freiwilligen Zustimmung helfen uns anonyme Vercel Web
-                    Analytics und die Google-Ads-Conversion-Messung, die
-                    öffentliche Website und den Buchungsablauf zu verbessern.
-                    Persönliche Kursseiten werden nicht automatisch gemessen.
-                  </p>
-                </div>
-                {consent ? (
-                  <button
-                    type="button"
-                    aria-label="Cookie-Einstellungen schließen"
-                    className="grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-ivory hover:text-navy"
-                    onClick={() => setSettingsOpen(false)}
-                  >
-                    <X className="size-5" aria-hidden="true" />
-                  </button>
-                ) : null}
-              </div>
-
-              <button
-                type="button"
-                className="mt-4 flex items-center gap-2 text-sm font-bold text-navy"
-                aria-expanded={detailsOpen}
-                onClick={() => setDetailsOpen((current) => !current)}
-              >
-                Auswahl anpassen
-                <ChevronDown
-                  className={`size-4 transition-transform ${detailsOpen ? "rotate-180" : ""}`}
-                  aria-hidden="true"
-                />
-              </button>
-
-              {detailsOpen ? (
-                <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-2xl border border-line bg-ivory/60 p-4">
-                    <p className="flex items-center gap-2 text-sm font-bold text-navy">
-                      <Check
-                        className="size-4 text-success"
-                        aria-hidden="true"
-                      />
-                      Notwendig
-                    </p>
-                    <p className="mt-1 text-xs leading-5 text-muted">
-                      Einwilligungsauswahl, Sicherheit, Anmeldung und der von
-                      dir aufgerufene Stripe-Checkout. Immer aktiv.
-                    </p>
-                  </div>
-                  <label className="flex cursor-pointer gap-3 rounded-2xl border border-line bg-white p-4">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 size-5 accent-navy"
-                      checked={analyticsChoice}
-                      onChange={(event) =>
-                        setAnalyticsChoice(event.target.checked)
-                      }
-                    />
-                    <span>
-                      <span className="flex items-center gap-2 text-sm font-bold text-navy">
-                        <BarChart3
-                          className="size-4 text-gold"
-                          aria-hidden="true"
-                        />
-                        Anonyme Statistik
-                      </span>
-                      <span className="mt-1 block text-xs leading-5 text-muted">
-                        Öffentliche Seitenaufrufe und anonyme Funnel-Ereignisse
-                        über Vercel; keine Werbeprofile.
-                      </span>
-                    </span>
-                  </label>
-                  <label className="flex cursor-pointer gap-3 rounded-2xl border border-line bg-white p-4">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 size-5 accent-navy"
-                      checked={marketingChoice}
-                      onChange={(event) =>
-                        setMarketingChoice(event.target.checked)
-                      }
-                    />
-                    <span>
-                      <span className="flex items-center gap-2 text-sm font-bold text-navy">
-                        <BadgeEuro
-                          className="size-4 text-gold"
-                          aria-hidden="true"
-                        />
-                        Conversion-Messung
-                      </span>
-                      <span className="mt-1 block text-xs leading-5 text-muted">
-                        Google Ads misst den Start des Bezahlvorgangs und einen
-                        bestätigten Kauf. Kein Remarketing und keine
-                        personalisierte Werbung.
-                      </span>
-                    </span>
-                  </label>
-                </div>
-              ) : null}
-
-              {error ? (
-                <p
-                  className="mt-4 text-sm font-semibold text-danger"
-                  role="alert"
-                >
-                  {error}
-                </p>
-              ) : null}
-
-              <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                {detailsOpen ? (
-                  <Button
-                    onClick={() =>
-                      void saveConsent(analyticsChoice, marketingChoice)
-                    }
-                    disabled={saving}
-                  >
-                    Auswahl speichern
-                  </Button>
-                ) : (
-                  <Button
-                    variant="secondary"
-                    onClick={() => void saveConsent(true, true)}
-                    disabled={saving}
-                  >
-                    Alle akzeptieren
-                  </Button>
-                )}
-                <Button
-                  variant="secondary"
-                  onClick={() => void saveConsent(false, false)}
-                  disabled={saving}
-                >
-                  Nur notwendige
-                </Button>
-                <Link
-                  href="/datenschutz#cookie-einstellungen"
-                  className="inline-flex min-h-11 items-center justify-center px-3 text-sm font-bold text-navy underline decoration-gold underline-offset-4"
-                >
-                  Datenschutzhinweise
-                </Link>
-              </div>
-            </div>
-          </div>
-        </section>
+        <ConsentDialog
+          key={consent?.updatedAt}
+          initialConsent={consent}
+          showSettings={settingsOpen}
+          onDismiss={() => setSettingsOpen(false)}
+          onSave={saveConsent}
+          saving={saving}
+          error={error}
+        />
       ) : null}
     </ConsentContext.Provider>
   );

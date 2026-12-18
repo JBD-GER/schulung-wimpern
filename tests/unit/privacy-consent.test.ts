@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CONSENT_COOKIE,
   parsePrivacyConsent,
+  readBrowserPrivacyConsent,
+  restrictBrowserPrivacyConsent,
   serializePrivacyConsent,
   type PrivacyConsent,
 } from "@/lib/privacy-consent";
@@ -41,6 +44,27 @@ describe("Datenschutzeinwilligung", () => {
     );
 
     expect(parsePrivacyConsent(value, consent.version)).toEqual(consent);
+  });
+
+  it("verkleinert die Auswahl bei Widerruf sofort und erlaubt neue Dienste erst nach Bestätigung", () => {
+    const stored = { ...consent, analytics: false, marketing: true };
+    document.cookie = `${CONSENT_COOKIE}=${encodeURIComponent(serializePrivacyConsent(stored))}; Path=/`;
+    try {
+      restrictBrowserPrivacyConsent(consent.version, true, false);
+      expect(readBrowserPrivacyConsent(consent.version)).toMatchObject({
+        analytics: false,
+        marketing: false,
+      });
+      expect(
+        restrictBrowserPrivacyConsent(consent.version, true, true),
+      ).toBeNull();
+      expect(readBrowserPrivacyConsent(consent.version)).toMatchObject({
+        analytics: false,
+        marketing: false,
+      });
+    } finally {
+      document.cookie = `${CONSENT_COOKIE}=; Path=/; Max-Age=0`;
+    }
   });
 
   it("fragt bei neuer Version oder manipuliertem Wert erneut", () => {

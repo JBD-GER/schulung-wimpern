@@ -2,7 +2,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 import { COURSE, LESSONS, type Lesson } from "@/data/course";
-import { requireEnrollment, assertLessonUnlocked } from "@/lib/server/access";
+import { requireEnrollment } from "@/lib/server/access";
 import { isAdminUser, requireAdmin, requireUser } from "@/lib/server/auth";
 import { HttpError } from "@/lib/server/http";
 import {
@@ -22,6 +22,9 @@ export type LessonSummary = Lesson & {
   id: string | null;
   status: LessonUiStatus;
   watchedPercent: number;
+  watchedSeconds: number;
+  videoCompleted: boolean;
+  practiceCompleted: boolean;
   quizPassed: boolean;
   legacyCompleted: boolean;
 };
@@ -70,6 +73,7 @@ export type LessonPageData = {
   watchedPercent: number;
   quizAvailable: boolean;
   quizPublished: boolean;
+  videoAvailable: boolean;
   materials: { title: string; url: string }[];
 };
 
@@ -410,6 +414,10 @@ export function mergeLessons(
       id: text(read(raw, "id", "lessonId", "lesson_id")),
       status,
       watchedPercent,
+      watchedSeconds,
+      videoCompleted:
+        bool(read(progress, "videoCompleted", "video_completed")) === true,
+      practiceCompleted: Boolean(text(read(progress, "practice_completed_at"))),
       quizPassed,
       legacyCompleted,
     };
@@ -462,30 +470,28 @@ export async function loadShellData(): Promise<ShellData> {
 
 export async function loadDashboard(): Promise<DashboardData> {
   const user = await authenticatedUser();
-  const access = await enrollmentState(user.id);
   const metadata = asRecord(user.user_metadata);
   const fallbackName = text(read(metadata, "first_name", "firstName"));
 
-  if (!access.granted) {
-    return {
-      hasAccess: false,
-      loadFailed: access.failed,
-      adminPreview: false,
-      course: mergeCourse(null),
-      firstName: fallbackName,
-      completedCount: 0,
-      progressPercent: 0,
-      lessons: mergeLessons([], false),
-      currentLesson: null,
-      lastLesson: null,
-      courseCompleted: false,
-      certificateReady: false,
-      certificateStatus: null,
-    };
-  }
+  const unavailable: DashboardData = {
+    hasAccess: false,
+    loadFailed: false,
+    adminPreview: false,
+    course: mergeCourse(null),
+    firstName: fallbackName,
+    completedCount: 0,
+    progressPercent: 0,
+    lessons: mergeLessons([], false),
+    currentLesson: null,
+    lastLesson: null,
+    courseCompleted: false,
+    certificateReady: false,
+    certificateStatus: null,
+  };
 
   try {
     const raw = asRecord(await getDashboardData());
+    if (!read(raw, "enrollment")) return unavailable;
     const profile = asRecord(read(raw, "profile"));
     const course = mergeCourse(read(raw, "course"));
     const adminPreview =
@@ -517,8 +523,11 @@ export async function loadDashboard(): Promise<DashboardData> {
           (lesson) =>
             lesson.status === "in_progress" || lesson.status === "completed",
         ) ?? null;
+    const durableCompletion =
+      bool(read(raw, "courseCompleted", "course_completed")) === true;
     const courseCompleted =
-      lessons.length === LESSONS.length && completedCount === LESSONS.length;
+      durableCompletion ||
+      (lessons.length === LESSONS.length && completedCount === LESSONS.length);
     const validCertificateAvailable =
       bool(
         read(raw, "validCertificateAvailable", "valid_certificate_available"),
@@ -550,24 +559,14 @@ export async function loadDashboard(): Promise<DashboardData> {
       certificateStatus: validCertificateAvailable
         ? "valid"
         : (effectiveStatus ??
-          (legacyReviewStatus ? `legacy_${legacyReviewStatus}` : null)),
+          (legacyReviewStatus
+            ? `legacy_${legacyReviewStatus}`
+            : courseCompleted && !durableCompletion
+              ? "evidence_pending"
+              : null)),
     };
   } catch {
-    return {
-      hasAccess: true,
-      loadFailed: true,
-      adminPreview: false,
-      course: mergeCourse(null),
-      firstName: fallbackName,
-      completedCount: 0,
-      progressPercent: 0,
-      lessons: mergeLessons([], true),
-      currentLesson: null,
-      lastLesson: null,
-      courseCompleted: false,
-      certificateReady: false,
-      certificateStatus: null,
-    };
+    return { ...unavailable, loadFailed: true };
   }
 }
 
@@ -576,168 +575,60 @@ export async function loadCourse(): Promise<DashboardData> {
 }
 
 export async function loadLesson(slug: string): Promise<LessonPageData> {
-  const user = await authenticatedUser();
-  const access = await enrollmentState(user.id);
-  if (!access.granted) {
-    return {
-      available: false,
-      loadFailed: access.failed,
-      adminPreview: false,
-      courseCompleted: false,
-      unlocked: false,
-      lesson: null,
-      lessons: mergeLessons([], false),
-      watchedPercent: 0,
-      quizAvailable: false,
-      quizPublished: false,
-      materials: [],
-    };
-  }
-
+  await authenticatedUser();
+  const unavailable: LessonPageData = {
+    available: false,
+    loadFailed: false,
+    adminPreview: false,
+    courseCompleted: false,
+    unlocked: false,
+    lesson: null,
+    lessons: mergeLessons([], false),
+    watchedPercent: 0,
+    quizAvailable: false,
+    quizPublished: false,
+    videoAvailable: false,
+    materials: [],
+  };
   try {
-    const dashboardRaw = asRecord(await getDashboardData());
-    const dashboardAdminPreview =
-      bool(read(dashboardRaw, "adminPreview", "admin_preview")) === true;
-    const dashboardCourseCompleted =
-      bool(read(dashboardRaw, "courseCompleted", "course_completed")) === true;
-    const lessons = mergeLessons(
-      read(dashboardRaw, "lessons"),
-      true,
-      dashboardAdminPreview,
-    );
-    const lessonFromDashboard =
-      lessons.find((item) => item.slug === slug) ?? null;
-    if (!lessonFromDashboard) {
-      return {
-        available: true,
-        loadFailed: false,
-        adminPreview: dashboardAdminPreview,
-        courseCompleted: dashboardCourseCompleted,
-        unlocked: false,
-        lesson: null,
-        lessons,
-        watchedPercent: 0,
-        quizAvailable: false,
-        quizPublished: false,
-        materials: [],
-      };
-    }
-
-    if (lessonFromDashboard.status === "locked") {
-      return {
-        available: true,
-        loadFailed: false,
-        adminPreview: false,
-        courseCompleted: dashboardCourseCompleted,
-        unlocked: false,
-        lesson: lessonFromDashboard,
-        lessons,
-        watchedPercent: lessonFromDashboard.watchedPercent,
-        quizAvailable: false,
-        quizPublished: false,
-        materials: [],
-      };
-    }
-
-    const raw = asRecord(await getLessonPageData(slug));
-    const rawLesson = asRecord(read(raw, "lesson"));
-    const adminPreview =
-      bool(read(raw, "adminPreview", "admin_preview")) === true;
-    const courseCompleted =
-      bool(read(raw, "courseCompleted", "course_completed")) === true;
-    const pageLessons = mergeLessons(
-      read(dashboardRaw, "lessons"),
-      true,
-      adminPreview,
-    );
-    const fromList = pageLessons.find((lesson) => lesson.slug === slug) ?? null;
-    if (!rawLesson || !fromList) {
-      return {
-        available: true,
-        loadFailed: false,
-        adminPreview,
-        courseCompleted,
-        unlocked: false,
-        lesson: null,
-        lessons: pageLessons,
-        watchedPercent: 0,
-        quizAvailable: false,
-        quizPublished: false,
-        materials: [],
-      };
-    }
-
-    const lessonId = text(read(rawLesson, "id", "lessonId", "lesson_id"));
-    let unlocked = adminPreview || courseCompleted;
-    if (lessonId) {
-      if (!adminPreview && !courseCompleted) {
-        try {
-          await assertLessonUnlocked(user.id, lessonId);
-          unlocked = true;
-        } catch {
-          unlocked = false;
-        }
-      }
-    }
-
-    const progress = asRecord(read(raw, "progress"));
-    const watchedSeconds =
-      number(read(progress, "watchedSeconds", "watched_seconds")) ?? 0;
-    const watchedPercent = boundedLearningPercent(
-      read(progress, "watchedPercent", "watched_percent") ??
-        (watchedSeconds / fromList.durationSeconds) * 100,
-    );
-    const quizPublished =
-      bool(read(raw, "quizPublished", "quiz_published")) === true;
-    const quizAvailable =
-      !adminPreview &&
-      quizPublished &&
-      bool(read(raw, "quizAvailable", "quiz_available")) === true;
-    const materialRecords = asRecords(
-      read(rawLesson, "materials", "lesson_materials"),
-    );
-    const materials = materialRecords.flatMap((material) => {
-      const url = safeUrl(read(material, "url", "downloadUrl", "download_url"));
-      if (!url) return [];
-      return [
-        {
-          title: text(read(material, "title", "name")) ?? "Begleitmaterial",
-          url,
-        },
-      ];
-    });
-
+    // The lesson query already checks enrollment and sequence, and returns all
+    // published lessons. Avoid fetching the entire dashboard a second time.
+    const data = await getLessonPageData(slug);
+    const lessons = mergeLessons(data.lessons, true, data.adminPreview);
+    const lesson = lessons.find((item) => item.slug === slug);
+    if (!lesson?.id) return { ...unavailable, loadFailed: true };
     return {
       available: true,
       loadFailed: false,
-      adminPreview,
-      courseCompleted,
-      unlocked,
-      lesson: {
-        ...fromList,
-        id: lessonId,
-        watchedPercent,
-      },
-      lessons: pageLessons,
-      watchedPercent,
-      quizAvailable,
-      quizPublished,
-      materials,
+      adminPreview: data.adminPreview,
+      courseCompleted: data.courseCompleted,
+      unlocked: lesson.status !== "locked",
+      lesson,
+      lessons,
+      watchedPercent: lesson.watchedPercent,
+      quizAvailable: !data.adminPreview && data.quizAvailable,
+      quizPublished: data.quizPublished,
+      videoAvailable: data.lesson.videoAvailable,
+      materials: data.lesson.materials.map(({ title, url }) => ({
+        title,
+        url,
+      })),
     };
-  } catch {
-    return {
-      available: true,
-      loadFailed: true,
-      adminPreview: false,
-      courseCompleted: false,
-      unlocked: false,
-      lesson: null,
-      lessons: mergeLessons([], true),
-      watchedPercent: 0,
-      quizAvailable: false,
-      quizPublished: false,
-      materials: [],
-    };
+  } catch (error) {
+    if (error instanceof HttpError) {
+      if (error.code === "enrollment_required") return unavailable;
+      if (error.code === "lesson_locked") {
+        const dashboard = await loadDashboard();
+        return {
+          ...unavailable,
+          available: dashboard.hasAccess,
+          loadFailed: dashboard.loadFailed,
+          lessons: dashboard.lessons,
+          lesson: dashboard.lessons.find((item) => item.slug === slug) ?? null,
+        };
+      }
+    }
+    return { ...unavailable, loadFailed: true };
   }
 }
 
@@ -775,9 +666,9 @@ export async function loadCertificate(): Promise<CertificateData> {
           .filter((item): item is string => Boolean(item))
       : [];
     const statusRaw = text(read(certificate, "status"))?.toLowerCase();
-    const rawCompletedCount = Array.isArray(rawOpenLessons)
-      ? LESSONS.length - openLessons.length
-      : (number(read(raw, "completedCount", "completed_count")) ?? 0);
+    const rawCompletedCount =
+      number(read(raw, "completedCount", "completed_count")) ??
+      (Array.isArray(rawOpenLessons) ? LESSONS.length - openLessons.length : 0);
     const completedCount = Math.max(
       0,
       Math.min(LESSONS.length, rawCompletedCount),
@@ -794,7 +685,9 @@ export async function loadCertificate(): Promise<CertificateData> {
       loadFailed: false,
       completedCount,
       openLessons,
-      courseCompleted: completedCount === LESSONS.length,
+      courseCompleted:
+        bool(read(raw, "courseCompleted", "course_completed")) ??
+        completedCount === LESSONS.length,
       downloadAvailable:
         bool(read(raw, "downloadAvailable", "download_available")) === true,
       retryAvailable:

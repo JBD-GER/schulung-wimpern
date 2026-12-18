@@ -1,86 +1,80 @@
-import { Award, CheckCircle2 } from "lucide-react";
-import Image from "next/image";
-import { COURSE } from "@/data/course";
+import { certificateNameLayout } from "@/lib/server/certificate-name";
 
-export function CertificatePreview({
+export async function CertificatePreview({
   fullName,
   number,
   issuedAt,
   courseVersion,
 }: {
   fullName: string | null;
-  number: string | null;
-  issuedAt: string | null;
-  courseVersion: string | null;
+  number?: string | null;
+  issuedAt?: string | null;
+  courseVersion?: string | null;
 }) {
+  const name = fullName?.trim() || "Dein Name";
+  const { font, lines, size } = await certificateNameLayout(name);
+  const scale = size / font.unitsPerEm;
   return (
-    <div
-      className="relative aspect-[1.414/1] min-w-[42rem] overflow-hidden bg-[#fffdf9] p-5 text-navy shadow-[0_18px_55px_rgba(29,39,51,.15)]"
-      aria-label="Vorschau deines Zertifikats"
+    <svg
+      viewBox="0 0 841.89 595.28"
+      className="block h-auto w-full bg-[#fefcf7] shadow-[0_12px_28px_rgba(29,39,51,.16)]"
+      fill="#192838"
+      textAnchor="middle"
+      role="img"
+      aria-label={`Vorschau des Abschlusszertifikats für ${name}. Keine Urkunde.`}
     >
-      <div
-        className="absolute inset-3 border-2 border-navy"
-        aria-hidden="true"
+      <image
+        href="/brand/certificate/vorschau.webp"
+        width="841.89"
+        height="595.28"
+        preserveAspectRatio="none"
       />
-      <div
-        className="absolute inset-[1.15rem] border border-gold"
-        aria-hidden="true"
-      />
-      <div className="relative flex h-full flex-col items-center justify-between px-10 py-8 text-center">
-        <div>
-          <Image
-            src="/brand/logo-mark-selected.png"
-            alt=""
-            width={48}
-            height={48}
-            className="mx-auto size-12"
-            aria-hidden="true"
-          />
-          <p className="mt-4 text-[0.55rem] font-extrabold tracking-[0.28em] text-gold uppercase">
-            Schulung Wimpernverlängerung
-          </p>
-        </div>
-
-        <div>
-          <p className="font-serif text-[2rem] tracking-[0.14em]">ZERTIFIKAT</p>
-          <div className="mx-auto mt-3 h-px w-28 bg-gold" aria-hidden="true" />
-          <p className="mt-5 text-[0.68rem] text-muted">
-            Hiermit wird bestätigt, dass
-          </p>
-          <p className="mt-2 font-serif text-[1.7rem] font-semibold">
-            {fullName ?? "—"}
-          </p>
-          <p className="mt-3 text-[0.68rem] leading-5 text-muted">
-            die Online-Schulung
-            <br />
-            <strong className="text-navy">{COURSE.certificateTitle}</strong>
-            <br />
-            erfolgreich abgeschlossen hat.
-          </p>
-        </div>
-
-        <div className="grid w-full grid-cols-[1fr_auto_1fr] items-end gap-8 text-[0.55rem] text-muted">
-          <div className="border-t border-navy/30 pt-2 text-left">
-            <span className="block font-bold text-navy">{issuedAt ?? "—"}</span>
-            Ausstellungsdatum
-          </div>
-          <div className="grid size-16 place-items-center rounded-full border border-gold bg-[#f6efe5]">
-            <Award
-              aria-hidden="true"
-              className="size-7 text-gold"
-              strokeWidth={1.35}
-            />
-          </div>
-          <div className="border-t border-navy/30 pt-2 text-right">
-            <span className="block font-bold text-navy">{number ?? "—"}</span>
-            Zertifikatsnummer · Version {courseVersion ?? "—"}
-          </div>
-        </div>
-      </div>
-      <CheckCircle2
-        aria-hidden="true"
-        className="absolute right-7 bottom-7 size-4 text-success"
-      />
-    </div>
+      {lines.map(({ text, baseline }, i) => {
+        // Keep the name out of asset URLs and avoid downloading fonts on mobile.
+        const { glyphs } = font.layout(text);
+        const length = glyphs.reduce(
+          (sum, glyph) => sum + glyph.advanceWidth,
+          0,
+        );
+        let x = -length / 2;
+        return (
+          <g
+            key={i}
+            transform={`translate(420.945 ${baseline}) scale(${scale} ${-scale})`}
+          >
+            {glyphs.map((glyph, index) => {
+              const offset = x;
+              x += glyph.advanceWidth;
+              return (
+                <path
+                  key={index}
+                  transform={`translate(${offset} 0)`}
+                  d={glyph.path.toSVG()}
+                />
+              );
+            })}
+          </g>
+        );
+      })}
+      <g fontSize="10" letterSpacing="1.8" fill="#916530">
+        <text x="212" y="458">
+          ZERTIFIKATSNUMMER
+        </text>
+        <text x="630" y="458">
+          AUSSTELLUNGSDATUM
+        </text>
+      </g>
+      <g className="font-serif" fontSize="17">
+        <text x="212" y="488">
+          {number || "Nach Abschluss"}
+        </text>
+        <text x="630" y="488">
+          {issuedAt || "Nach Abschluss"}
+        </text>
+      </g>
+      <text x="421" y="544" fontSize="9" letterSpacing="1.6" fill="#5a4833">
+        VORSCHAU{courseVersion ? ` · KURSVERSION ${courseVersion}` : ""}
+      </text>
+    </svg>
   );
 }

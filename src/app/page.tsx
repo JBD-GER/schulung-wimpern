@@ -4,6 +4,7 @@ import type { PublicProductView } from "@/components/marketing/price-display";
 import { COURSE, FAQS } from "@/data/course";
 import { getPublicProduct } from "@/lib/server/catalog";
 import { getReleaseContract } from "@/lib/server/release";
+import { contactPhone } from "@/lib/contact-phone";
 
 // Stripe/DB SDK calls are not fetch()-cache aware. Resolve price and release
 // readiness at request time so a build can never freeze a stale Offer.
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 const title = "Online Schulung Wimpernverlängerung | 1:1-Technik & Zertifikat";
 const description =
-  "Lerne professionelle 1:1-Wimpernverlängerung flexibel online. Sieben Lektionen, Wissenstests, sofortiger Zugang und persönliches Abschlusszertifikat.";
+  "Lerne die 1:1-Wimpernverlängerung online mit Lea Kirfel. Sieben Videos, 28 interaktive Aufgaben und dein Zertifikat. Probiere den ersten Fall kostenlos aus.";
 
 export const metadata: Metadata = {
   title: { absolute: title },
@@ -75,6 +76,7 @@ export default async function HomePage() {
         "@type": "Organization",
         "@id": `${siteUrl}/#organization`,
         name: organizationName,
+        telephone: contactPhone()?.number,
         url: siteUrl,
         logo: `${siteUrl}/brand/logo-mark-selected.png`,
       },
@@ -91,7 +93,7 @@ export default async function HomePage() {
         "@id": `${siteUrl}/#course`,
         name: COURSE.title,
         description,
-        url: siteUrl,
+        url: `${siteUrl}/weiterbildung`,
         inLanguage: "de-DE",
         educationalLevel: COURSE.level,
         timeRequired: "PT7H",

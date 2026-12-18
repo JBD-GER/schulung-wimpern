@@ -1,14 +1,18 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LessonQuiz } from "@/components/course/lesson-quiz";
 
 const lessonId = "30000000-0000-4000-8000-000000000001";
 
-let scrollIntoView: ReturnType<typeof vi.fn>;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  scrollIntoView = vi.fn();
   fetchMock = vi.fn().mockResolvedValue(
     new Response(
       JSON.stringify({
@@ -26,10 +30,6 @@ beforeEach(() => {
     ),
   );
   vi.stubGlobal("fetch", fetchMock);
-  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-    configurable: true,
-    value: scrollIntoView,
-  });
 });
 
 afterEach(() => {
@@ -37,28 +37,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Quiz-Navigation nach bestätigtem Videofortschritt", () => {
-  it("scrollt, startet den servergeschützten Versuch und fokussiert mit einem Klick die erste Frage", async () => {
-    render(
-      <LessonQuiz
-        lessonId={lessonId}
-        lessonPosition={1}
-        initiallyAvailable={false}
-        published
-        alreadyPassed={false}
-      />,
+describe("Quiz-Navigation nach bestätigter Praxisaufgabe", () => {
+  it("startet erst nach der Freigabe und fokussiert mit einem Klick die erste Frage", async () => {
+    const props = {
+      lessonId,
+      lessonPosition: 1,
+      published: true,
+      alreadyPassed: false,
+    };
+    const { rerender } = render(<LessonQuiz {...props} available={false} />);
+    expect(screen.getByText("Wissenstest noch gesperrt")).toBeVisible();
+    window.dispatchEvent(new Event(`quiz-navigate:${lessonId}`));
+    expect(fetchMock).not.toHaveBeenCalled();
+    rerender(<LessonQuiz {...props} available />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Wissenstest starten" }),
     );
 
-    expect(screen.getByText("Wissenstest noch gesperrt")).toBeVisible();
-
-    act(() => {
-      window.dispatchEvent(new Event(`quiz-navigate:${lessonId}`));
-    });
-
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      behavior: "smooth",
-      block: "start",
-    });
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/quiz/${lessonId}/start`,
       expect.objectContaining({

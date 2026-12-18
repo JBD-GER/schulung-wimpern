@@ -1,112 +1,93 @@
-import { Clock3, GraduationCap, Layers3 } from "lucide-react";
+import { ArrowRight, BookOpenCheck } from "lucide-react";
 import { LessonCard } from "@/components/course/lesson-card";
+import { lessonStep } from "@/components/course/lesson-step";
 import { loadCourse } from "@/components/dashboard/data";
 import {
   AdminPreviewNotice,
   DataNotice,
-  PageIntro,
   ProgressBar,
 } from "@/components/dashboard/ui";
+import { ButtonLink } from "@/components/ui/button";
+import { LESSONS } from "@/data/course";
+import { getPractice } from "@/data/practice";
+import styles from "@/components/dashboard/learner.module.css";
+
+export const metadata = { title: "Dein Kursplan" };
 
 export default async function CoursePage() {
   const data = await loadCourse();
-
+  const current = data.currentLesson;
+  const step = current && lessonStep(current);
   return (
     <div className="mx-auto max-w-6xl">
-      <PageIntro
-        eyebrow="Online-Schulung"
-        title={data.course.title}
-        description={
-          data.course.description ||
-          "Arbeite die sieben Lektionen in deinem Tempo durch. Die jeweils nächste Lektion wird freigeschaltet, sobald du den Wissenstest der vorherigen bestanden hast."
-        }
-      />
-
-      {data.adminPreview ? (
-        <div className="mt-8">
+      <header>
+        <p className={styles.eyebrow}>Wimpernverlängerung · 1:1-Technik</p>
+        <h1 className="mt-2 font-serif text-[clamp(2rem,4vw,2.85rem)] leading-tight font-semibold tracking-[-.035em] text-navy">
+          Dein Kursplan
+        </h1>
+        <p className="mt-4 max-w-2xl text-sm leading-6 text-muted sm:text-base sm:leading-7">
+          Schau dir zuerst das Video an. Ab 90 % kannst du die Praxisaufgaben
+          lösen. Mit vier von fünf richtigen Antworten im Wissenstest öffnest du
+          die nächste Lektion.
+        </p>
+      </header>
+      <div className="mt-6">
+        {data.adminPreview ? (
           <AdminPreviewNotice />
-        </div>
-      ) : null}
-
-      {!data.hasAccess && !data.loadFailed ? (
-        <div className="mt-8">
+        ) : data.loadFailed ? (
           <DataNotice>
-            Für dieses Konto ist aktuell kein aktiver Schulungszugang
-            hinterlegt. Videos und Wissenstests bleiben deshalb geschützt.
+            Dein Lernstand ist gerade nicht verfügbar. Lade die Seite in einem
+            Moment erneut.
           </DataNotice>
-        </div>
-      ) : null}
-      {data.loadFailed ? (
-        <div className="mt-8">
+        ) : !data.hasAccess ? (
           <DataNotice>
-            Der aktuelle Kursfortschritt konnte gerade nicht geladen werden.
-            Bitte versuche es später erneut.
+            Für dein Konto ist derzeit kein Schulungszugang aktiv.
           </DataNotice>
-        </div>
-      ) : null}
-
-      <section className="mt-9 rounded-2xl bg-navy p-6 text-white shadow-[0_16px_42px_rgba(29,39,51,.17)] sm:p-8">
-        <div className="grid gap-7 lg:grid-cols-[1.3fr_1fr] lg:items-center">
-          <div>
-            <div className="flex flex-wrap gap-5 text-sm text-white/70">
-              <span className="inline-flex items-center gap-2">
-                <Layers3 aria-hidden="true" className="size-4 text-[#dfc79f]" />
-                {data.lessons.length || 7} Lektionen
-              </span>
-              <span className="inline-flex items-center gap-2">
-                <Clock3 aria-hidden="true" className="size-4 text-[#dfc79f]" />
+        ) : (
+          <section
+            aria-label="Kursfortschritt"
+            className="flex flex-col gap-5 rounded-2xl bg-navy p-5 text-white sm:flex-row sm:items-center sm:gap-8 sm:p-7"
+          >
+            <div className="min-w-0 flex-1">
+              <ProgressBar
+                value={data.progressPercent}
+                label={`${data.completedCount} von ${data.lessons.length} Lektionen abgeschlossen`}
+                inverse
+              />
+              <p className="mt-3 text-xs leading-5 text-white/80">
                 {data.course.learningScope}
-              </span>
-              <span className="inline-flex items-center gap-2">
-                <GraduationCap
-                  aria-hidden="true"
-                  className="size-4 text-[#dfc79f]"
-                />
-                Niveau: {data.course.level}
-              </span>
+              </p>
             </div>
-            <p className="mt-5 max-w-2xl text-sm leading-6 text-white/65">
-              Dein Kursfortschritt richtet sich nach bestandenen Wissenstests.
-              Für jede Lektion brauchst du mindestens vier von fünf richtigen
-              Antworten.
-            </p>
-          </div>
-          <div className="rounded-xl border border-white/10 bg-white/[.055] p-5">
-            <ProgressBar
-              value={data.progressPercent}
-              label="Gesamtfortschritt"
+            {current && step ? (
+              <ButtonLink
+                href={step.href}
+                variant="gold"
+                className="shrink-0 bg-[#ecd5ae] hover:bg-[#f4e3c9]"
+              >
+                Lektion {current.position} · {step.label}
+                <ArrowRight aria-hidden className="size-4" />
+              </ButtonLink>
+            ) : data.courseCompleted ? (
+              <ButtonLink href="/zertifikat" variant="gold">
+                Zum Zertifikat <BookOpenCheck aria-hidden className="size-4" />
+              </ButtonLink>
+            ) : null}
+          </section>
+        )}
+      </div>
+      <section className="mt-7 space-y-4" aria-label="Lektionen">
+        {data.lessons.map((lesson) => {
+          const original = LESSONS.find((item) => item.slug === lesson.slug);
+          return (
+            <LessonCard
+              key={lesson.slug}
+              lesson={lesson}
+              practiceTitle={
+                original ? getPractice(original.position).title : undefined
+              }
             />
-            <p className="mt-3 text-right text-xs font-semibold text-white/60">
-              {data.loadFailed
-                ? "Lernstand nicht verfügbar"
-                : `${data.completedCount} von ${data.lessons.length || 7} Lektionen abgeschlossen`}
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <section className="mt-9" aria-labelledby="lektionen-heading">
-        <div className="mb-5 flex items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-extrabold tracking-[0.14em] text-gold uppercase">
-              Kursplan
-            </p>
-            <h2
-              id="lektionen-heading"
-              className="mt-2 font-serif text-2xl font-semibold text-navy"
-            >
-              Deine Lektionen
-            </h2>
-          </div>
-          <p className="hidden text-sm text-muted sm:block">
-            In vorgegebener Reihenfolge
-          </p>
-        </div>
-        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {data.lessons.map((lesson) => (
-            <LessonCard key={lesson.slug} lesson={lesson} />
-          ))}
-        </div>
+          );
+        })}
       </section>
     </div>
   );

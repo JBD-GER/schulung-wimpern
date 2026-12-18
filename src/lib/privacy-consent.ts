@@ -1,7 +1,15 @@
 export const CONSENT_COOKIE = "swv_consent";
 export const CONSENT_ID_COOKIE = "swv_consent_id";
 export const CONSENT_UPDATED_EVENT = "swv:consent-updated";
-export const DEFAULT_COOKIE_CONSENT_VERSION = "cookies-2026-07-22-google-ads";
+export const DEFAULT_COOKIE_CONSENT_VERSION = "cookies-2026-12-18";
+export const CONSENT_MAX_AGE_SECONDS = 180 * 24 * 60 * 60;
+
+export function cookieConsentVersion(): string {
+  return (
+    process.env.NEXT_PUBLIC_COOKIE_CONSENT_VERSION?.trim() ||
+    DEFAULT_COOKIE_CONSENT_VERSION
+  );
+}
 
 export type PrivacyConsent = {
   version: string;
@@ -66,10 +74,46 @@ export function readBrowserPrivacyConsent(
   expectedVersion: string,
 ): PrivacyConsent | null {
   if (typeof document === "undefined") return null;
-  const raw = document.cookie
-    .split(";")
-    .map((item) => item.trim())
-    .find((item) => item.startsWith(`${CONSENT_COOKIE}=`))
-    ?.slice(CONSENT_COOKIE.length + 1);
-  return parsePrivacyConsent(raw, expectedVersion);
+  try {
+    const raw = document.cookie
+      .split(";")
+      .map((item) => item.trim())
+      .find((item) => item.startsWith(`${CONSENT_COOKIE}=`))
+      ?.slice(CONSENT_COOKIE.length + 1);
+    return parsePrivacyConsent(raw, expectedVersion);
+  } catch {
+    // Sandboxed documents and some private browsers disable cookie access.
+    return null;
+  }
+}
+
+// Withdraw immediately even when the proof endpoint is unavailable. New
+// permissions can only come from the server after recording the choice.
+export function restrictBrowserPrivacyConsent(
+  version: string,
+  analytics: boolean,
+  marketing: boolean,
+): PrivacyConsent | null {
+  const stored = readBrowserPrivacyConsent(version);
+  if (
+    (analytics || marketing) &&
+    !(stored?.analytics && !analytics) &&
+    !(stored?.marketing && !marketing)
+  )
+    return null;
+
+  const restricted: PrivacyConsent = {
+    necessary: true,
+    version,
+    analytics: analytics && !!stored?.analytics,
+    marketing: marketing && !!stored?.marketing,
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${CONSENT_COOKIE}=${encodeURIComponent(serializePrivacyConsent(restricted))}; Path=/; Max-Age=${CONSENT_MAX_AGE_SECONDS}; SameSite=Lax${secure}`;
+  } catch {
+    // A refusal is still effective for this page when persistence is blocked.
+  }
+  return restricted;
 }

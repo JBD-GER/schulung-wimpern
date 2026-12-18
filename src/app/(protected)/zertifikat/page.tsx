@@ -177,6 +177,16 @@ function missingCertificateCopy(data: CertificateData) {
       href: "/kontakt",
     };
   }
+  if (data.completedCount === 7 && !data.courseCompleted) {
+    return {
+      icon: FileSearch,
+      title: "Alle Lektionen abgeschlossen",
+      description:
+        "Dein Lernfortschritt ist gespeichert. Für ein neues Zertifikat fehlt noch der vollständige Abschlussnachweis. Der Support kann deinen bisherigen Abschluss prüfen.",
+      action: "Support kontaktieren",
+      href: "/kontakt",
+    };
+  }
   if (data.courseCompleted) {
     return {
       icon: Award,
@@ -194,7 +204,7 @@ function missingCertificateCopy(data: CertificateData) {
     icon: LockKeyhole,
     title: "Dein Zertifikat ist noch gesperrt",
     description:
-      "Dein Zertifikat wird freigeschaltet, sobald du alle sieben Lektionen und Wissenstests erfolgreich abgeschlossen hast.",
+      "Schließe alle sieben Lektionen mit Video, Praxisaufgaben und Wissenstest ab. Danach kannst du deinen Zertifikatsnamen bestätigen.",
     action: "Schulung fortsetzen",
     href: "/schulung",
   };
@@ -237,7 +247,7 @@ export default async function CertificatePage() {
         <>
           {data.confirmationRequired ? (
             <section className="mt-8 rounded-2xl border border-gold/35 bg-white p-6 shadow-card sm:p-7">
-              <p className="text-xs font-extrabold tracking-[0.14em] text-gold uppercase">
+              <p className="text-xs font-extrabold tracking-[0.14em] text-[#805f2d] uppercase">
                 Verbindliche Prüfung erforderlich
               </p>
               <h2 className="mt-2 font-serif text-2xl font-semibold text-navy">
@@ -275,7 +285,7 @@ export default async function CertificatePage() {
           >
             <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div>
-                <p className="text-xs font-extrabold tracking-[0.14em] text-gold uppercase">
+                <p className="text-xs font-extrabold tracking-[0.14em] text-[#805f2d] uppercase">
                   Persönliches Abschlusszertifikat
                 </p>
                 <h2
@@ -292,7 +302,7 @@ export default async function CertificatePage() {
                 {statusPresentation(certificate.status).label}
               </span>
             </div>
-            <div className="overflow-x-auto rounded-xl bg-[#eee7de] p-4 sm:p-7">
+            <div className="overflow-hidden rounded-xl bg-[#eee7de] p-2 sm:p-7">
               <CertificatePreview
                 fullName={certificate.fullName}
                 number={certificate.number}
@@ -300,6 +310,10 @@ export default async function CertificatePage() {
                 courseVersion={certificate.courseVersion}
               />
             </div>
+            <p className="mt-4 text-sm leading-6 text-muted">
+              Die Vorschau zeigt das aktuelle Design. Maßgeblich ist deine
+              ausgestellte PDF-Datei. Für den Druck wähle A4 im Querformat.
+            </p>
           </section>
 
           <section className="mt-6 grid gap-5 lg:grid-cols-[1.4fr_1fr]">
@@ -402,12 +416,17 @@ function MissingCertificate({ data }: { data: CertificateData }) {
   return (
     <section className="mt-8 overflow-hidden rounded-2xl border border-line bg-white shadow-card">
       <div className="grid gap-0 lg:grid-cols-[1.05fr_1fr]">
-        <div className="grid min-h-80 place-items-center bg-[#f1ebe3] p-8 text-center">
+        <div className="grid content-center gap-6 bg-[#f1ebe3] p-4 text-center sm:p-8">
+          {data.hasAccess && !data.loadFailed && (
+            <CertificatePreview
+              fullName={
+                data.confirmedCertificateName || data.suggestedCertificateName
+              }
+            />
+          )}
           <div>
-            <span className="mx-auto grid size-16 place-items-center rounded-full border border-gold/35 bg-white text-navy shadow-sm">
-              <Icon aria-hidden="true" className="size-7" />
-            </span>
-            <h2 className="mt-5 font-serif text-2xl font-semibold text-navy">
+            <h2 className="flex items-center justify-center gap-2 font-serif text-2xl font-semibold text-navy">
+              <Icon aria-hidden="true" className="size-5 shrink-0" />
               {copy.title}
             </h2>
             <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-muted">
@@ -416,7 +435,7 @@ function MissingCertificate({ data }: { data: CertificateData }) {
           </div>
         </div>
         <div className="p-6 sm:p-8">
-          <p className="text-xs font-extrabold tracking-[0.14em] text-gold uppercase">
+          <p className="text-xs font-extrabold tracking-[0.14em] text-[#805f2d] uppercase">
             Dein Fortschritt
           </p>
           <p className="mt-3 font-serif text-4xl font-semibold text-navy">
@@ -430,7 +449,11 @@ function MissingCertificate({ data }: { data: CertificateData }) {
           {data.openLessons.length ? (
             <div className="mt-6">
               <h3 className="text-sm font-bold text-navy">Noch offen</h3>
-              <ul className="mt-3 max-h-44 space-y-2 overflow-y-auto text-sm text-muted">
+              <ul
+                tabIndex={0}
+                aria-label="Offene Lektionen"
+                className="mt-3 max-h-44 space-y-2 overflow-y-auto text-sm text-muted"
+              >
                 {data.openLessons.map((lesson) => (
                   <li key={lesson} className="flex items-start gap-2">
                     <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border border-line">

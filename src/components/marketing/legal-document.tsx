@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { contactPhone } from "@/lib/contact-phone";
 import { Container } from "@/components/ui/container";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import type { LegalProvider, LegalProviderDraft } from "@/lib/server/release";
@@ -93,6 +94,7 @@ export function ProviderAddress({
   showAddress?: boolean;
   showContact?: boolean;
 }) {
+  const phone = provider.phone ? contactPhone(provider.phone) : null;
   const lines = showAddress
     ? [
         provider.companyName,
@@ -114,12 +116,9 @@ export function ProviderAddress({
           E-Mail: <a href={`mailto:${provider.email}`}>{provider.email}</a>
         </span>
       ) : null}
-      {showContact && provider.phone ? (
+      {showContact && phone ? (
         <span className="block">
-          Telefon:{" "}
-          <a href={`tel:${provider.phone.replace(/[^+\d]/g, "")}`}>
-            {provider.phone}
-          </a>
+          Telefon: <a href={phone.href}>{phone.display}</a>
         </span>
       ) : null}
     </address>

@@ -1,19 +1,28 @@
+import type { CSSProperties } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   ArrowRight,
   Award,
   BookOpen,
-  CheckCircle2,
   Download,
   FileText,
-  GraduationCap,
   Headphones,
   Play,
+  CirclePlay,
+  MousePointer2,
+  ListChecks,
+  LockKeyhole,
+  Check,
+  ChevronRight,
 } from "lucide-react";
 import { buttonStyles } from "@/components/ui/button";
-
+import { lessonStep } from "@/components/course/lesson-step";
+import styles from "@/components/dashboard/learner.module.css";
 function certificateStatusMessage(status: string | null) {
   switch (status) {
+    case "evidence_pending":
+      return "Deine Lektionen sind abgeschlossen. Im Zertifikatsbereich siehst du, wie du deinen bisherigen Abschluss prüfen lassen kannst.";
     case "legacy_pending":
       return "Dein übernommener Zertifikatsverweis wird im Adminbereich anhand der Quelldaten geprüft.";
     case "legacy_verified":
@@ -42,9 +51,7 @@ import { loadDashboard } from "@/components/dashboard/data";
 import {
   AdminPreviewNotice,
   DataNotice,
-  LessonStatus,
   PageIntro,
-  ProgressBar,
 } from "@/components/dashboard/ui";
 
 export default async function DashboardPage() {
@@ -52,6 +59,8 @@ export default async function DashboardPage() {
   const started =
     data.completedCount > 0 ||
     data.lessons.some((lesson) => lesson.status === "in_progress");
+  const current = data.currentLesson;
+  const step = current ? lessonStep(current) : null;
   const firstNameSuffix = data.firstName ? `, ${data.firstName}` : "";
 
   if (!data.hasAccess) {
@@ -90,11 +99,13 @@ export default async function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageIntro
-        eyebrow="Dein Lernbereich"
-        title={`Willkommen zurück${firstNameSuffix}`}
-        description="Hier siehst du deinen persönlichen Lernstand und kannst direkt dort weitermachen, wo du aufgehört hast."
-      />
+      <header>
+        <p className={styles.eyebrow}>Wimpernverlängerung · 1:1-Technik</p>
+        <h1 className="mt-2 font-serif text-[clamp(1.7rem,3.8vw,2.85rem)] leading-tight font-semibold tracking-[-.035em] text-navy">
+          {started ? "Willkommen zurück" : "Willkommen"}
+          {firstNameSuffix}
+        </h1>
+      </header>
 
       {data.adminPreview ? (
         <div className="mt-8">
@@ -168,166 +179,219 @@ export default async function DashboardPage() {
         </section>
       ) : null}
 
-      <section className="mt-9 grid gap-5 lg:grid-cols-[1.65fr_1fr]">
-        <div className="relative overflow-hidden rounded-2xl border border-line bg-white p-6 shadow-card sm:p-8">
-          <div
-            className="absolute top-0 left-0 h-1 w-28 bg-gold"
-            aria-hidden="true"
-          />
-          <div className="flex items-start justify-between gap-6">
-            <div>
-              <span className="inline-flex items-center gap-2 text-xs font-extrabold tracking-[0.14em] text-gold uppercase">
-                <GraduationCap aria-hidden="true" className="size-4" />
-                Deine Schulung
-              </span>
-              <h2 className="mt-3 font-serif text-2xl font-semibold text-navy">
-                {data.courseCompleted
-                  ? "Deine Schulung ist abgeschlossen"
-                  : started
-                    ? "Setze deine Schulung fort"
-                    : "Deine Schulung ist freigeschaltet"}
-              </h2>
-              <p className="mt-2 text-sm leading-6 text-muted">
-                {data.courseCompleted
-                  ? "Alle sieben Lektionen und Wissenstests sind erfolgreich abgeschlossen."
-                  : started
-                    ? "Dein Fortschritt wird nach jeder bestandenen Lektion aktualisiert."
-                    : "Du kannst sofort mit der ersten Lektion beginnen."}
-              </p>
+      {!data.loadFailed && !current && !data.courseCompleted ? (
+        <div className="mt-6">
+          <DataNotice>
+            Deine Lektionen sind noch nicht verfügbar. Bei Fragen hilft dir der
+            Support.
+          </DataNotice>
+        </div>
+      ) : null}
+      {current && step ? (
+        <div className={styles.overview}>
+          <section aria-labelledby="next-lesson" className={styles.hero}>
+            <div className={styles.heroImage}>
+              <Image
+                src="/brand/lea.png"
+                alt=""
+                loading="eager"
+                fill
+                sizes="(max-width: 760px) 55vw, 430px"
+              />
             </div>
-            <span className="hidden font-serif text-4xl font-semibold text-navy sm:block">
-              {data.loadFailed ? "–" : `${data.progressPercent} %`}
-            </span>
-          </div>
-          <ProgressBar
-            value={data.progressPercent}
-            label="Gesamtfortschritt"
-            className="mt-7"
-          />
-          {data.lastLesson ? (
-            <p className="mt-3 text-xs leading-5 text-muted">
-              Zuletzt bearbeitet: Lektion {data.lastLesson.position} ·{" "}
-              {data.lastLesson.title}
+            <p className="text-[.68rem] font-extrabold tracking-[.15em] text-[#ead1a8] uppercase">
+              Lektion {current.position} von {data.lessons.length}
             </p>
-          ) : null}
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-sm font-semibold text-muted">
-              <strong className="text-navy">
-                {data.loadFailed ? "–" : data.completedCount}
-              </strong>{" "}
-              von 7 Lektionen abgeschlossen
-            </span>
-            <Link
-              href={
-                data.currentLesson
-                  ? `/schulung/lektion/${data.currentLesson.slug}`
-                  : "/schulung"
-              }
-              className={buttonStyles({ variant: "primary" })}
-            >
-              {data.courseCompleted ? (
-                <BookOpen aria-hidden="true" className="size-4" />
+            <h2 id="next-lesson">{current.title}</h2>
+            <p className="flex items-center gap-2 text-xs font-semibold text-white/85">
+              {current.videoCompleted ? (
+                <Check aria-hidden className="size-4 text-[#ead1a8]" />
               ) : (
-                <Play aria-hidden="true" className="size-4 fill-current" />
+                <CirclePlay aria-hidden className="size-4 text-[#ead1a8]" />
               )}
-              {data.courseCompleted
-                ? "Alle Lektionen ansehen"
-                : started && data.currentLesson
-                  ? `Bei Lektion ${data.currentLesson.position} weitermachen`
-                  : "Schulung starten"}
+              {current.videoCompleted
+                ? current.practiceCompleted
+                  ? "Praxis abgeschlossen"
+                  : "Video abgeschlossen"
+                : current.watchedSeconds > 0
+                  ? `Video · ${current.watchedPercent} % angesehen`
+                  : `Video · ${current.duration} Min.`}
+            </p>
+            <Link
+              href={step.href}
+              className={buttonStyles({ className: styles.heroAction })}
+            >
+              {current.videoCompleted ? null : (
+                <Play aria-hidden className="size-3.5 fill-current" />
+              )}
+              {step.label}
+              <ArrowRight aria-hidden className="size-4" />
+            </Link>
+          </section>
+          <section
+            className={styles.progressPanel}
+            aria-labelledby="learning-progress"
+          >
+            <div className="flex items-center gap-4">
+              <div
+                className={styles.ring}
+                style={
+                  { "--filled": `${data.progressPercent}%` } as CSSProperties
+                }
+                role="progressbar"
+                aria-label="Gesamtfortschritt"
+                aria-valuenow={data.progressPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                {data.progressPercent} %
+              </div>
+              <div>
+                <h2
+                  id="learning-progress"
+                  className="font-serif text-xl font-semibold text-navy"
+                >
+                  Fortschritt
+                </h2>
+                <p className="mt-1 text-xs font-semibold text-muted">
+                  {data.completedCount} von {data.lessons.length} Lektionen
+                </p>
+              </div>
+            </div>
+            <dl className={styles.ledger}>
+              <div>
+                <dt>
+                  <CirclePlay aria-hidden />
+                  Videos
+                </dt>
+                <dd>
+                  {data.lessons.filter((item) => item.videoCompleted).length} /{" "}
+                  {data.lessons.length}
+                </dd>
+              </div>
+              <div>
+                <dt>
+                  <MousePointer2 aria-hidden />
+                  Übungen
+                </dt>
+                <dd>
+                  {data.lessons.filter((item) => item.practiceCompleted).length}{" "}
+                  / {data.lessons.length}
+                </dd>
+              </div>
+              <div>
+                <dt>
+                  <ListChecks aria-hidden />
+                  Tests
+                </dt>
+                <dd>
+                  {data.lessons.filter((item) => item.quizPassed).length} /{" "}
+                  {data.lessons.length}
+                </dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+      ) : null}
+
+      {data.lessons.some((lesson) => lesson.id) ? (
+        <section className="mt-8" aria-labelledby="learning-path">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2
+              id="learning-path"
+              className="font-serif text-2xl font-semibold text-navy"
+            >
+              Dein Lernweg
+            </h2>
+            <Link
+              href="/schulung"
+              className="flex min-h-11 items-center gap-2 text-sm font-bold text-navy hover:underline"
+            >
+              <BookOpen className="size-4" aria-hidden />
+              Kursplan
+              <ArrowRight className="size-4" aria-hidden />
             </Link>
           </div>
-        </div>
-
-        <div className="rounded-2xl border border-line bg-[#f0e9e0] p-6 sm:p-7">
-          <p className="text-xs font-extrabold tracking-[0.14em] text-[#795f35] uppercase">
-            Nächster Schritt
-          </p>
-          {data.currentLesson ? (
-            <>
-              <div className="mt-5 flex items-center justify-between gap-3">
-                <span className="text-xs font-bold text-muted">
-                  Lektion {data.currentLesson.position} von 7
-                </span>
-                <LessonStatus status={data.currentLesson.status} />
-              </div>
-              <h2 className="mt-3 font-serif text-xl leading-snug font-semibold text-navy">
-                {data.currentLesson.title}
-              </h2>
-              <Link
-                href={`/schulung/lektion/${data.currentLesson.slug}`}
-                className="mt-5 inline-flex items-center gap-2 text-sm font-extrabold text-navy hover:underline"
-              >
-                Lektion öffnen{" "}
-                <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-            </>
-          ) : data.courseCompleted ? (
-            <>
-              <CheckCircle2
-                aria-hidden="true"
-                className="mt-5 size-8 text-success"
-              />
-              <h2 className="mt-3 font-serif text-xl font-semibold text-navy">
-                Alle Lektionen abgeschlossen
-              </h2>
-              <Link
-                href="/zertifikat"
-                className="mt-5 inline-flex items-center gap-2 text-sm font-extrabold text-navy hover:underline"
-              >
-                Zum Zertifikat{" "}
-                <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-            </>
-          ) : (
-            <p className="mt-5 text-sm leading-6 text-muted">
-              Sobald dein Lernstand verfügbar ist, erscheint hier deine nächste
-              Lektion.
-            </p>
-          )}
-        </div>
-      </section>
-
-      <section className="mt-5 grid gap-5 md:grid-cols-3">
-        <Link
-          href="/schulung"
-          className="group rounded-2xl border border-line bg-white p-5 transition hover:border-gold/50 hover:shadow-card"
-        >
-          <span className="grid size-10 place-items-center rounded-xl bg-navy/5 text-navy">
-            <BookOpen aria-hidden="true" className="size-5" />
-          </span>
-          <h2 className="mt-4 font-bold text-navy">Kursübersicht</h2>
-          <p className="mt-1.5 text-sm leading-6 text-muted">
-            Alle sieben Lektionen und ihren Status ansehen.
-          </p>
-        </Link>
+          <ol className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white">
+            {data.lessons.map((lesson) => {
+              const active = lesson.id === current?.id;
+              const done = lesson.status === "completed";
+              const locked = lesson.status === "locked";
+              const text = (
+                <>
+                  <span
+                    className={`grid size-9 shrink-0 place-items-center rounded-full text-sm font-extrabold tabular-nums sm:size-11 ${active ? "bg-navy text-white" : done ? "bg-success/10 text-success" : "bg-ivory text-muted"}`}
+                  >
+                    {done ? (
+                      <Check aria-hidden className="size-5" />
+                    ) : (
+                      String(lesson.position).padStart(2, "0")
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm leading-5 font-bold text-navy">
+                      {lesson.title}
+                    </span>
+                    <span className="mt-1 block text-xs font-semibold text-muted">
+                      {done
+                        ? "Abgeschlossen"
+                        : active
+                          ? lessonStep(lesson).label
+                          : locked
+                            ? "Gesperrt"
+                            : "Verfügbar"}{" "}
+                      · {lesson.duration} Min.
+                    </span>
+                  </span>
+                  {locked ? (
+                    <LockKeyhole
+                      className="size-4 shrink-0 text-muted"
+                      aria-hidden
+                    />
+                  ) : (
+                    <ChevronRight
+                      className="size-5 shrink-0 text-navy"
+                      aria-hidden
+                    />
+                  )}
+                </>
+              );
+              const row =
+                "flex min-h-[5rem] items-center gap-3 p-4 sm:gap-5 sm:px-6";
+              return (
+                <li key={lesson.slug}>
+                  {locked ? (
+                    <div className={row}>{text}</div>
+                  ) : (
+                    <Link
+                      href={lessonStep(lesson).href}
+                      className={`${row} transition-colors hover:bg-ivory focus-visible:outline-offset-[-4px] ${active ? "bg-[#f6ede0] shadow-[inset_3px_0_var(--gold)]" : ""}`}
+                    >
+                      {text}
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ) : null}
+      <div className="mt-5 flex flex-wrap items-center gap-x-6 text-sm font-semibold text-muted">
         <Link
           href="/profil?bereich=bestellungen"
-          className="group rounded-2xl border border-line bg-white p-5 transition hover:border-gold/50 hover:shadow-card"
+          className="inline-flex min-h-11 items-center gap-2 hover:underline"
         >
-          <span className="grid size-10 place-items-center rounded-xl bg-navy/5 text-navy">
-            <FileText aria-hidden="true" className="size-5" />
-          </span>
-          <h2 className="mt-4 font-bold text-navy">
-            Bestellungen & Rechnungen
-          </h2>
-          <p className="mt-1.5 text-sm leading-6 text-muted">
-            Zahlungsdetails und verfügbare Rechnungen öffnen.
-          </p>
+          <FileText aria-hidden className="size-4" />
+          Bestellungen & Rechnungen
         </Link>
         <Link
           href="/kontakt"
-          className="group rounded-2xl border border-line bg-white p-5 transition hover:border-gold/50 hover:shadow-card"
+          className="inline-flex min-h-11 items-center gap-2 hover:underline"
         >
-          <span className="grid size-10 place-items-center rounded-xl bg-navy/5 text-navy">
-            <Headphones aria-hidden="true" className="size-5" />
-          </span>
-          <h2 className="mt-4 font-bold text-navy">Support</h2>
-          <p className="mt-1.5 text-sm leading-6 text-muted">
-            Du hast eine Frage? Wir helfen dir gerne weiter.
-          </p>
+          <Headphones aria-hidden className="size-4" />
+          Support
         </Link>
-      </section>
+      </div>
     </div>
   );
 }

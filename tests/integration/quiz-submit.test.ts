@@ -186,6 +186,18 @@ describe("Quizabgabe", () => {
     expect(state.finalize).not.toHaveBeenCalled();
   });
 
+  it("schützt einen bereits offenen Versuch bis zum Abschluss der Praxis", async () => {
+    state.rpcError = { code: "PRA01" };
+    const response = await POST(request(), {
+      params: Promise.resolve({ lessonId }),
+    });
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "practice_incomplete",
+    });
+    expect(state.finalize).not.toHaveBeenCalled();
+  });
+
   it("meldet einen atomar erkannten parallelen Abschluss als geänderten Lernstand", async () => {
     state.rpcError = { code: "23514" };
 

@@ -20,7 +20,7 @@ type NavigationItem = {
 
 const participantNavigation: NavigationItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Schulung", href: "/schulung", icon: BookOpen },
+  { label: "Kursplan", href: "/schulung", icon: BookOpen },
   { label: "Zertifikat", href: "/zertifikat", icon: Award },
   { label: "Profil", href: "/profil", icon: UserRound },
 ];
@@ -110,7 +110,9 @@ export function MobileNavigation() {
               aria-current={active ? "page" : undefined}
               className={cn(
                 "relative flex min-h-16 flex-col items-center justify-center gap-1 px-1 text-[0.68rem] font-bold transition-colors",
-                active ? "text-navy" : "text-muted hover:text-navy",
+                active
+                  ? "bg-[#f4eee6] text-navy"
+                  : "text-muted hover:text-navy",
               )}
             >
               {active ? (

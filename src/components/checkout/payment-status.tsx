@@ -14,6 +14,7 @@ import { trackEvent } from "@/lib/client/analytics";
 import { trackGoogleAdsPurchase } from "@/lib/client/google-ads";
 import { CONSENT_UPDATED_EVENT } from "@/lib/privacy-consent";
 import { formatPrice } from "@/lib/utils";
+import { readConversionValue } from "./conversion-value";
 
 type Status =
   | "pending"
@@ -34,6 +35,7 @@ type OrderConfirmation = {
   transactionId: string;
   productName: string;
   amountTotal: number;
+  conversionValue: number | null;
   currency: string;
   taxAmount: number | null;
 };
@@ -63,6 +65,11 @@ function readOrderConfirmation(value: unknown): OrderConfirmation | null {
     transactionId: order.transactionId,
     productName: order.productName,
     amountTotal: order.amountTotal,
+    conversionValue: readConversionValue(
+      order.conversionValueCents,
+      order.amountTotal,
+      order.taxAmount,
+    ),
     currency: order.currency.toUpperCase(),
     taxAmount: order.taxAmount,
   };
@@ -260,9 +267,10 @@ export function PaymentStatus() {
       router.replace("/dashboard");
     };
     const trackConfirmedPurchase = () => {
+      if (order.conversionValue === null || disposed || redirected) return;
       void trackGoogleAdsPurchase({
         transactionId: order.transactionId,
-        value: order.amountTotal / 100,
+        value: order.conversionValue,
         currency: order.currency,
         // Google calls this after processing the conversion command. Waiting
         // for it avoids losing a cold-loaded tag during the dashboard redirect.

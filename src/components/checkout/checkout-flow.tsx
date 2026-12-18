@@ -1,12 +1,14 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  loadStripe,
-  type StripeCheckoutElementsSdkOptions,
-  type StripeCheckoutSession,
-  type StripePaymentElementOptions,
+import type {
+  StripeCheckoutElementsSdkOptions,
+  StripeCheckoutSession,
+  StripePaymentElementOptions,
 } from "@stripe/stripe-js";
+// Only PaymentStep requests Stripe.js. Importing the standard loader would
+// already contact Stripe while the visitor is still choosing cookies.
+import { loadStripe } from "@stripe/stripe-js/pure";
 import {
   CheckoutElementsProvider,
   PaymentElement,
@@ -37,9 +39,9 @@ import { EARLY_ACCESS_ACCEPTANCE_TEXT } from "@/data/checkout-legal";
 import { COURSE } from "@/data/course";
 import { trackEvent } from "@/lib/client/analytics";
 import { trackGoogleAdsBeginCheckout } from "@/lib/client/google-ads";
-import { CONSENT_UPDATED_EVENT } from "@/lib/privacy-consent";
 import { formatPrice } from "@/lib/utils";
 import { checkoutPasswordSchema } from "@/lib/validation/checkout";
+import { readConversionValue } from "./conversion-value";
 
 type PublicProduct = {
   name: string;
@@ -67,6 +69,8 @@ type CheckoutTotals =
       discount: number;
       tax: number;
       total: number;
+      conversionId: string | null;
+      conversionValue: number | null;
       currency: string;
       taxBehavior: string | null;
       automaticTaxEnabled: boolean;
@@ -120,6 +124,16 @@ function parseCheckoutTotals(value: unknown): CheckoutTotals | null {
     discount: totals.discount as number,
     tax: totals.tax as number,
     total: totals.total as number,
+    conversionId:
+      typeof totals.conversionId === "string" &&
+      /^start_[a-f0-9]{32}$/.test(totals.conversionId)
+        ? totals.conversionId
+        : null,
+    conversionValue: readConversionValue(
+      totals.conversionValueCents,
+      totals.total as number,
+      totals.tax as number,
+    ),
     currency,
     taxBehavior,
     automaticTaxEnabled,
@@ -269,10 +283,7 @@ type AuthenticatedCheckoutUser = {
 };
 
 type PaymentOperation =
-  | "preparing"
-  | "discounting"
-  | "confirming"
-  | "cancelling";
+  "preparing" | "discounting" | "confirming" | "cancelling";
 
 const checkoutElementsAppearance = {
   theme: "stripe",
@@ -1348,9 +1359,6 @@ function PaymentPanel({
   const [processing, setProcessing] = useState(false);
   const [promotionCode, setPromotionCode] = useState("");
   const [applyingPromotion, setApplyingPromotion] = useState(false);
-  const [readyPaymentSessionId, setReadyPaymentSessionId] = useState<
-    string | null
-  >(null);
   const [failedPaymentSessionId, setFailedPaymentSessionId] = useState<
     string | null
   >(null);
@@ -1362,25 +1370,6 @@ function PaymentPanel({
     if (!providerLoadFailed) return;
     trackEvent("checkout_payment_methods_load_error");
   }, [providerLoadFailed]);
-
-  useEffect(() => {
-    if (readyPaymentSessionId !== sessionId) return;
-    const trackPaymentMethodsLoaded = () => {
-      void trackGoogleAdsBeginCheckout({
-        sessionId,
-        value: totals.total / 100,
-        currency: totals.currency,
-      });
-    };
-
-    trackPaymentMethodsLoaded();
-    window.addEventListener(CONSENT_UPDATED_EVENT, trackPaymentMethodsLoaded);
-    return () =>
-      window.removeEventListener(
-        CONSENT_UPDATED_EVENT,
-        trackPaymentMethodsLoaded,
-      );
-  }, [readyPaymentSessionId, sessionId, totals.currency, totals.total]);
 
   if (result.type === "loading")
     return (
@@ -1430,7 +1419,8 @@ function PaymentPanel({
 
   async function applyPromotion() {
     const normalizedCode = promotionCode.trim();
-    if (!normalizedCode || applyingPromotion || processing || cancelling) return;
+    if (!normalizedCode || applyingPromotion || processing || cancelling)
+      return;
     setApplyingPromotion(true);
     onError("");
     try {
@@ -1509,6 +1499,15 @@ function PaymentPanel({
 
       stage = "confirmation";
       trackEvent("checkout_payment_submitted");
+      // Loading Elements or applying a promo code can replace a Stripe session.
+      // Only a validated submission starts payment. Never wait for Ads here.
+      if (totals.conversionId && totals.conversionValue !== null) {
+        void trackGoogleAdsBeginCheckout({
+          conversionId: totals.conversionId,
+          value: totals.conversionValue,
+          currency: totals.currency,
+        }).catch(() => undefined);
+      }
       const confirmed = await checkout.confirm({
         redirect: "if_required",
       });
@@ -1711,10 +1710,7 @@ function PaymentPanel({
       </section>
       <PaymentElement
         options={checkoutPaymentElementOptions}
-        onReady={() => {
-          setFailedPaymentSessionId(null);
-          setReadyPaymentSessionId(sessionId);
-        }}
+        onReady={() => setFailedPaymentSessionId(null)}
         onLoadError={() => {
           trackEvent("checkout_payment_methods_load_error");
           setFailedPaymentSessionId(sessionId);

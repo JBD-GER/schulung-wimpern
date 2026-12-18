@@ -90,17 +90,18 @@ function parseResult(value: unknown): QuizResult | null {
 export function LessonQuiz({
   lessonId,
   lessonPosition,
-  initiallyAvailable,
+  available,
+  onPassed,
   published,
   alreadyPassed,
 }: {
   lessonId: string;
   lessonPosition: number;
-  initiallyAvailable: boolean;
+  available: boolean;
+  onPassed?: () => void;
   published: boolean;
   alreadyPassed: boolean;
 }) {
-  const [available, setAvailable] = useState(initiallyAvailable);
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [current, setCurrent] = useState(0);
@@ -132,8 +133,12 @@ export function LessonQuiz({
           body: JSON.stringify({ lessonId }),
         },
       );
-      if (!response.ok)
-        throw new Error("Der Wissenstest konnte nicht gestartet werden.");
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null);
+        throw new Error(
+          failure?.message || "Der Wissenstest konnte nicht gestartet werden.",
+        );
+      }
       const parsed = parseAttempt(await response.json());
       if (!parsed)
         throw new Error(
@@ -153,27 +158,6 @@ export function LessonQuiz({
       setLoading(false);
     }
   }, [lessonId]);
-
-  useEffect(() => {
-    const handleUnlock = () => setAvailable(true);
-    window.addEventListener(`quiz-unlocked:${lessonId}`, handleUnlock);
-    return () =>
-      window.removeEventListener(`quiz-unlocked:${lessonId}`, handleUnlock);
-  }, [lessonId]);
-
-  useEffect(() => {
-    const handleNavigation = () => {
-      setAvailable(true);
-      document.getElementById(quizSectionId)?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
-      void startQuiz();
-    };
-    window.addEventListener(`quiz-navigate:${lessonId}`, handleNavigation);
-    return () =>
-      window.removeEventListener(`quiz-navigate:${lessonId}`, handleNavigation);
-  }, [lessonId, quizSectionId, startQuiz]);
 
   useEffect(() => {
     if (attempt) headingRef.current?.focus();
@@ -203,12 +187,18 @@ export function LessonQuiz({
           }),
         },
       );
-      if (!response.ok)
-        throw new Error("Deine Antworten konnten nicht ausgewertet werden.");
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null);
+        throw new Error(
+          failure?.message ||
+            "Deine Antworten konnten nicht ausgewertet werden.",
+        );
+      }
       const parsed = parseResult(await response.json());
       if (!parsed || parsed.total !== 5 || parsed.score < 0 || parsed.score > 5)
         throw new Error("Die Auswertung war unvollständig.");
       setResult(parsed);
+      if (parsed.passed) onPassed?.();
       setAttempt(null);
       setConfirming(false);
     } catch (quizError) {
@@ -298,8 +288,7 @@ export function LessonQuiz({
           Wissenstest noch gesperrt
         </h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-          Erreiche mindestens 90&nbsp;% der Videoposition. Du kannst im Video
-          frei vor- und zurückspulen.
+          Erreiche 90&nbsp;% im Video und löse alle Aufgaben im Praxisteil.
         </p>
       </section>
     );
@@ -539,7 +528,7 @@ export function LessonQuiz({
           role="tabpanel"
           aria-labelledby={`quiz-question-tab-${current}`}
         >
-          <fieldset className="mt-7">
+          <fieldset className="mt-7 min-w-0">
             <legend
               ref={headingRef}
               id="current-question-heading"

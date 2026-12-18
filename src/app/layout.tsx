@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Manrope, Playfair_Display } from "next/font/google";
 import { ConsentManager } from "@/components/privacy/consent-manager";
-import { DEFAULT_COOKIE_CONSENT_VERSION } from "@/lib/privacy-consent";
+import { cookieConsentVersion } from "@/lib/privacy-consent";
 import "./globals.css";
 
 const manrope = Manrope({
@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     template: "%s | Schulung Wimpernverlängerung",
   },
   description:
-    "Lerne professionelle 1:1-Wimpernverlängerung flexibel online. Sieben Lektionen, Wissenstests, sofortiger Zugang und persönliches Abschlusszertifikat.",
+    "Lerne die 1:1-Wimpernverlängerung online mit Lea Kirfel. Sieben Videos, 28 interaktive Aufgaben und dein Zertifikat. Probiere den ersten Fall kostenlos aus.",
   applicationName: "Schulung Wimpernverlängerung",
   category: "education",
   icons: {
@@ -54,7 +54,7 @@ export const metadata: Metadata = {
     siteName: "Schulung Wimpernverlängerung",
     title: "Online Schulung Wimpernverlängerung",
     description:
-      "Professionelle 1:1-Technik in sieben strukturierten Lektionen lernen.",
+      "Lerne die 1:1-Technik mit sieben Videos und 28 interaktiven Aufgaben.",
     url: "/",
   },
   robots: { index: true, follow: true },
@@ -77,12 +77,7 @@ export default function RootLayout({
       className={`${manrope.variable} ${playfair.variable}`}
     >
       <body className="min-h-dvh overflow-x-hidden antialiased">
-        <ConsentManager
-          version={
-            process.env.NEXT_PUBLIC_COOKIE_CONSENT_VERSION ??
-            DEFAULT_COOKIE_CONSENT_VERSION
-          }
-        >
+        <ConsentManager version={cookieConsentVersion()}>
           {children}
         </ConsentManager>
       </body>

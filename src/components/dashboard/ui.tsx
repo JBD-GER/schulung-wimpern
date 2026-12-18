@@ -25,7 +25,7 @@ export function PageIntro({
     <header className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
       <div className="max-w-3xl">
         {eyebrow ? (
-          <p className="mb-3 text-xs font-extrabold tracking-[0.18em] text-gold uppercase">
+          <p className="mb-3 text-xs font-extrabold tracking-[0.18em] text-[#805f2d] uppercase">
             {eyebrow}
           </p>
         ) : null}
@@ -45,20 +45,28 @@ export function ProgressBar({
   value,
   label,
   showValue = true,
+  inverse = false,
   className,
 }: {
   value: number;
   label: string;
   showValue?: boolean;
+  inverse?: boolean;
   className?: string;
 }) {
   const percent = Math.max(0, Math.min(100, Math.round(value)));
   return (
     <div className={className}>
       <div className="mb-2 flex items-center justify-between gap-4 text-xs font-bold">
-        <span className="text-muted">{label}</span>
+        <span className={inverse ? "text-white/80" : "text-muted"}>
+          {label}
+        </span>
         {showValue ? (
-          <span className="tabular-nums text-navy">{percent} %</span>
+          <span
+            className={cn("tabular-nums", inverse ? "text-white" : "text-navy")}
+          >
+            {percent} %
+          </span>
         ) : null}
       </div>
       <div
@@ -152,8 +160,8 @@ export function AdminPreviewNotice() {
       <Eye aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-gold" />
       <p>
         <strong>Admin-Vorschau:</strong> Alle veröffentlichten Lektionen sind
-        geöffnet. Videofortschritt wird nicht gespeichert und Wissenstests sind
-        deaktiviert.
+        geöffnet. Du kannst Videos und Übungen ohne Speicherung ansehen.
+        Wissenstests sind deaktiviert.
       </p>
     </div>
   );

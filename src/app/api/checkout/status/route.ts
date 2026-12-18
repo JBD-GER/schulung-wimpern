@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { requireUser } from "@/lib/server/auth";
+import { paidConversionValueCents } from "@/lib/server/checkout-conversion";
 import { HttpError, jsonError, noStoreHeaders } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/rate-limit";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
@@ -23,7 +24,7 @@ export async function GET(request: Request) {
     const { data: order, error: orderError } = await admin
       .from("orders")
       .select(
-        "id,course_id,payment_status,amount_total,currency,tax_amount,billing_snapshot",
+        "id,user_id,course_id,payment_status,amount_total,currency,tax_amount,billing_snapshot,payment_source,paid_at,refunded_at,stripe_checkout_session_id,stripe_payment_intent_id",
       )
       .eq("user_id", user.id)
       .eq("stripe_checkout_session_id", sessionId)
@@ -51,7 +52,7 @@ export async function GET(request: Request) {
       );
     const { data: orderEnrollment, error: enrollmentError } = await admin
       .from("enrollments")
-      .select("status")
+      .select("user_id,status,access_type")
       .eq("user_id", user.id)
       .eq("order_id", order.id)
       .maybeSingle();
@@ -64,13 +65,11 @@ export async function GET(request: Request) {
     if (orderEnrollment?.status === "revoked") {
       return revokedResponse();
     }
-    let enrollment = ["active", "completed"].includes(
+    let hasEnrollment = ["active", "completed"].includes(
       orderEnrollment?.status ?? "",
-    )
-      ? orderEnrollment
-      : null;
+    );
     let duplicatePayment = false;
-    if (!enrollment && order.payment_status === "paid" && order.course_id) {
+    if (!hasEnrollment && order.payment_status === "paid" && order.course_id) {
       const { data: courseEnrollment, error: courseEnrollmentError } =
         await admin
           .from("enrollments")
@@ -104,10 +103,10 @@ export async function GET(request: Request) {
         }
         if (revokedEnrollment) return revokedResponse();
       }
-      enrollment = courseEnrollment;
+      hasEnrollment = Boolean(courseEnrollment);
       duplicatePayment = Boolean(courseEnrollment);
     }
-    if (enrollment) {
+    if (hasEnrollment && order.payment_status === "paid") {
       const snapshot =
         typeof order.billing_snapshot === "object" &&
         order.billing_snapshot !== null
@@ -130,6 +129,9 @@ export async function GET(request: Request) {
             amountTotal: order.amount_total,
             currency: order.currency,
             taxAmount: order.tax_amount,
+            conversionValueCents: duplicatePayment
+              ? null
+              : await paidConversionValueCents(order, orderEnrollment),
           },
         },
         { headers: noStoreHeaders() },

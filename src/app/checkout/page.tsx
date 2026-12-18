@@ -48,6 +48,12 @@ export default async function CheckoutPage({
         <div className="mx-auto flex max-w-[1180px] items-center justify-between px-5 py-4 sm:px-8">
           <Logo />
           <div className="flex items-center gap-3 sm:gap-5">
+            <Link
+              href="/weiterbildung"
+              className="hidden text-sm font-bold text-navy sm:inline-flex"
+            >
+              Kursdetails
+            </Link>
             <span className="hidden items-center gap-2 text-xs font-bold text-muted sm:flex">
               <LockKeyhole className="size-4 text-success" aria-hidden="true" />
               Sicherer Checkout
@@ -87,14 +93,28 @@ export default async function CheckoutPage({
             </div>
           ) : null}
           <div className="mt-8">
-            <CheckoutFlow
-              product={product}
-              publishableKey={
-                process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? ""
-              }
-              consentVersion={consentVersion}
-              resumePayment={resumePayment}
-            />
+            {process.env.NODE_ENV === "development" && !product.available ? (
+              <aside className="rounded-2xl bg-ivory p-6 text-sm leading-6 text-navy">
+                <h2 className="font-bold">Lokale Kursvorschau</h2>
+                <p className="mt-1">
+                  Zahlungen sind hier deaktiviert. Du kannst direkt mit einer
+                  Übung starten.
+                </p>
+                <div className="mt-4 flex flex-wrap gap-4 font-bold underline underline-offset-4">
+                  <Link href="/aufgaben">Aufgaben ausprobieren</Link>
+                  <Link href="/weiterbildung">Zurück zum Kurs</Link>
+                </div>
+              </aside>
+            ) : (
+              <CheckoutFlow
+                product={product}
+                publishableKey={
+                  process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? ""
+                }
+                consentVersion={consentVersion}
+                resumePayment={resumePayment}
+              />
+            )}
           </div>
         </section>
         <aside className="min-w-0 lg:pt-6">
@@ -110,7 +130,8 @@ export default async function CheckoutPage({
             </div>
             <ul className="mt-7 space-y-4 text-sm text-white/75">
               {[
-                "Sieben strukturierte Lektionen",
+                "Sieben Videolektionen",
+                "28 interaktive Praxisaufgaben",
                 "Wissenstest nach jeder Lektion",
                 "Gespeicherter Lernfortschritt",
                 "Persönliches Abschlusszertifikat",

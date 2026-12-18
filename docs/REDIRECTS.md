@@ -8,7 +8,7 @@ Die bekannte Basismigration ist in `next.config.ts` hinterlegt. Vor Domainumscha
 | `/register`                         | `/checkout`                                              | 301    | Sprach-/Altsystemvariante                                   |
 | `/anmelden`                         | `/login`                                                 | 301    | konsistente Login-URL                                       |
 | `/kurs`                             | angemeldet: `/schulung`; sonst `/login?next=%2Fschulung` | 301    | direktes, sitzungsabhängiges Ziel ohne zweite Weiterleitung |
-| `/online-kurs-wimpernverlaengerung` | `/#inhalte`                                              | 301    | Inhalt bleibt auf zentraler Verkaufsseite                   |
+| `/online-kurs-wimpernverlaengerung` | `/weiterbildung#inhalte`                                              | 301    | Direkt zum ausführlichen Kursplan                   |
 | `/wimpernverlangerung-schulung`     | `/`                                                      | 301    | Schreibvariante ohne Umlautersatz                           |
 | `/quiz/*`                           | angemeldet: `/schulung`; sonst `/login?next=%2Fschulung` | 301    | direktes, sitzungsabhängiges Ziel ohne zweite Weiterleitung |
 | `/fragen`                           | `/fragen`                                                | 200    | relevante bestehende URL erhalten                           |

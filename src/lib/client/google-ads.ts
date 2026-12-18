@@ -1,15 +1,15 @@
 "use client";
 
 import {
-  DEFAULT_COOKIE_CONSENT_VERSION,
+  cookieConsentVersion,
   readBrowserPrivacyConsent,
   type PrivacyConsent,
 } from "@/lib/privacy-consent";
 
 export const GOOGLE_ADS_CONVERSION_ID = "17687107752";
 export const GOOGLE_ADS_TAG_ID = `AW-${GOOGLE_ADS_CONVERSION_ID}`;
-export const GOOGLE_ADS_BEGIN_CHECKOUT_LABEL = "buX7COOkzNQcEKix7_FB";
-export const GOOGLE_ADS_PURCHASE_LABEL = "sZcaCLWm5tQcEKix7_FB";
+export const GOOGLE_ADS_BEGIN_CHECKOUT_LABEL = "mBgxCKulnM8dEKix7_FB";
+export const GOOGLE_ADS_PURCHASE_LABEL = "CYkbCMihnM8dEKix7_FB";
 export const GOOGLE_ADS_BEGIN_CHECKOUT_DESTINATION = `${GOOGLE_ADS_TAG_ID}/${GOOGLE_ADS_BEGIN_CHECKOUT_LABEL}`;
 export const GOOGLE_ADS_PURCHASE_DESTINATION = `${GOOGLE_ADS_TAG_ID}/${GOOGLE_ADS_PURCHASE_LABEL}`;
 
@@ -24,13 +24,15 @@ const GOOGLE_ADS_EVENT_ACK_TIMEOUT_MILLISECONDS =
 // v1 marked commands as sent even though its non-standard dataLayer payload
 // was ignored by gtag.js. A new namespace lets those conversions be retried.
 const DEDUPE_PREFIX = "swv:google-ads:v2:";
-const PENDING_PURCHASE_PREFIX = "swv:google-ads:v1:pending-purchase:";
-const PENDING_PURCHASE_MAX_AGE_MILLISECONDS = 90 * 24 * 60 * 60 * 1_000;
-const PENDING_PURCHASE_RETRY_DELAYS_MILLISECONDS = [
-  15_000,
-  60_000,
-  5 * 60_000,
-] as const;
+// v1 retries contain gross amounts with no trustworthy net value. Discard
+// those records, but keep the existing v2 markers for acknowledged purchases.
+const LEGACY_PENDING_PREFIX = "swv:google-ads:v1:pending-purchase:";
+const MAX_PENDING_AGE = {
+  "begin-checkout": 48 * 60 * 60 * 1_000,
+  purchase: 90 * 24 * 60 * 60 * 1_000,
+} as const;
+type ConversionKind = keyof typeof MAX_PENDING_AGE;
+const RETRY_DELAYS_MILLISECONDS = [15_000, 60_000, 5 * 60_000] as const;
 
 type GoogleTagFunction = (...args: unknown[]) => void;
 type GoogleAdsWindow = Window & {
@@ -45,14 +47,16 @@ type ConversionBase = {
 };
 
 export type GoogleAdsBeginCheckout = ConversionBase & {
-  sessionId: string;
+  conversionId: string;
 };
 
 export type GoogleAdsPurchase = ConversionBase & {
   transactionId: string;
 };
 
-type PendingGoogleAdsPurchase = Omit<GoogleAdsPurchase, "eventCallback"> & {
+type PendingConversion = Omit<ConversionBase, "eventCallback"> & {
+  kind: ConversionKind;
+  reference: string;
   createdAt: number;
 };
 
@@ -73,6 +77,7 @@ const conversionConsent = {
   ad_user_data: "granted",
   // Conversion measurement does not require remarketing or personalized ads.
   ad_personalization: "denied",
+  // The separate statistics switch only controls Vercel Web Analytics.
   analytics_storage: "denied",
 } as const;
 
@@ -80,9 +85,10 @@ let consentDefaultsQueued = false;
 let googleAdsConfigured = false;
 let consentGranted: boolean | null = null;
 let scriptLoadPromise: Promise<boolean> | null = null;
-let pendingPurchaseRetryTimer: number | null = null;
-let pendingPurchaseRetryAttempt = 0;
-const pendingConversions = new Set<string>();
+let cancelScriptLoad: (() => void) | null = null;
+let retryTimer: number | null = null;
+let retryAttempt = 0;
+const inFlightConversions = new Set<string>();
 const memoryDedupe = new Set<string>();
 
 function browserWindow(): GoogleAdsWindow | null {
@@ -90,10 +96,7 @@ function browserWindow(): GoogleAdsWindow | null {
 }
 
 function configuredConsent(): PrivacyConsent | null {
-  const version =
-    process.env.NEXT_PUBLIC_COOKIE_CONSENT_VERSION?.trim() ||
-    DEFAULT_COOKIE_CONSENT_VERSION;
-  return readBrowserPrivacyConsent(version);
+  return readBrowserPrivacyConsent(cookieConsentVersion());
 }
 
 export function hasGoogleAdsConsent(): boolean {
@@ -145,6 +148,8 @@ function queueGoogleAdsConfiguration(tag: GoogleTagFunction): void {
 }
 
 function loadGoogleAdsScript(): Promise<boolean> {
+  // Keep the consent queue inspectable locally without sending test traffic.
+  if (process.env.NODE_ENV === "development") return Promise.resolve(false);
   const browser = browserWindow();
   if (!browser || typeof document === "undefined") {
     return Promise.resolve(false);
@@ -163,6 +168,7 @@ function loadGoogleAdsScript(): Promise<boolean> {
     const finish = (loaded: boolean) => {
       if (settled) return;
       settled = true;
+      cancelScriptLoad = null;
       window.clearTimeout(timeout);
       script.removeEventListener("load", onLoad);
       script.removeEventListener("error", onError);
@@ -170,12 +176,15 @@ function loadGoogleAdsScript(): Promise<boolean> {
         script.dataset.loaded = "true";
       } else {
         scriptLoadPromise = null;
+        // A later script would otherwise drain both the old command and its retry.
+        discardUnloadedConversions();
         script.remove();
       }
       resolve(loaded);
     };
     const onLoad = () => finish(true);
     const onError = () => finish(false);
+    cancelScriptLoad = onError;
     const timeout = window.setTimeout(
       () => finish(false),
       GOOGLE_ADS_SCRIPT_LOAD_TIMEOUT_MILLISECONDS,
@@ -197,24 +206,63 @@ function loadGoogleAdsScript(): Promise<boolean> {
 
 function deleteGoogleAdsCookies(): void {
   if (typeof document === "undefined") return;
-  const names = document.cookie
-    .split(";")
-    .map((part) => part.trim().split("=")[0])
-    .filter((name) => name.startsWith("_gcl_"));
+  try {
+    const names = document.cookie
+      .split(";")
+      .map((part) => part.trim().split("=")[0])
+      .filter((name) => name.startsWith("_gcl_"));
+    // The conversion linker may have set cookies on the parent domain.
+    const labels = location.hostname.split(".");
+    for (const name of names) {
+      const expiry = `${name}=; Max-Age=0; Path=/; SameSite=Lax`;
+      document.cookie = expiry;
+      for (let i = 0; i < labels.length - 1; i++) {
+        document.cookie = `${expiry}; Domain=${labels.slice(i).join(".")}`;
+      }
+    }
+  } catch {
+    // Storage can be blocked even in a first-party context.
+  }
+}
 
-  for (const name of names) {
-    document.cookie = `${name}=; Max-Age=0; Path=/; SameSite=Lax`;
+function discardUnloadedConversions(): void {
+  // Only modify our local queue while waiting on a slow or failed script.
+  if (document.getElementById(GOOGLE_ADS_SCRIPT_ID)?.dataset.loaded === "true")
+    return;
+  const queue = browserWindow()?.dataLayer ?? [];
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const entry = queue[i] as [string, string, { send_to?: string }];
+    if (
+      entry?.[0] === "event" &&
+      entry[1] === "conversion" &&
+      typeof entry[2]?.send_to === "string" &&
+      entry[2].send_to.startsWith(`${GOOGLE_ADS_TAG_ID}/`)
+    ) {
+      queue.splice(i, 1);
+    }
   }
 }
 
 function denyGoogleAdsConsent(): void {
-  const browser = browserWindow();
-  if (browser?.gtag) {
-    browser.gtag("consent", "update", deniedConsent);
+  if (!browserWindow() || consentGranted === false) return;
+  try {
+    const tag = gtag();
+    if (tag) {
+      // This is a local queue only. Basic mode never fetches a tag on refusal.
+      queueConsentDefaults(tag);
+      if (consentGranted === true) tag("consent", "update", deniedConsent);
+    }
+  } finally {
+    // Local revocation must still work when a browser extension blocks gtag.
+    consentGranted = false;
+    cancelScriptLoad?.();
+    discardUnloadedConversions();
+    deleteGoogleAdsCookies();
+    cancelPendingRetry();
+    memoryDedupe.clear();
+    clearGoogleAdsStorage(storageFor("purchase"));
+    clearGoogleAdsStorage(storageFor("begin-checkout"));
   }
-  consentGranted = false;
-  deleteGoogleAdsCookies();
-  clearPendingGoogleAdsPurchases();
 }
 
 function prepareGoogleAdsTag(
@@ -247,11 +295,17 @@ function prepareGoogleAdsTag(
 export async function syncGoogleAdsConsent(
   consent: Pick<PrivacyConsent, "marketing"> | null = configuredConsent(),
 ): Promise<boolean> {
-  const prepared = prepareGoogleAdsTag(consent);
-  return prepared ? prepared.scriptReady : false;
+  try {
+    const prepared = prepareGoogleAdsTag(consent);
+    return prepared ? await prepared.scriptReady : false;
+  } catch {
+    // A blocked tag must not interfere with the consent dialog.
+    return false;
+  }
 }
 
 function normalizeConversion(input: ConversionBase): ConversionBase | null {
+  if (typeof input.currency !== "string") return null;
   const currency = input.currency.trim().toUpperCase();
   if (
     !Number.isFinite(input.value) ||
@@ -264,11 +318,17 @@ function normalizeConversion(input: ConversionBase): ConversionBase | null {
   return { ...input, currency };
 }
 
-function validReference(value: string): boolean {
-  return /^[A-Za-z0-9_-]{6,255}$/.test(value);
+function validReference(kind: ConversionKind, value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  // Never send a Stripe session ID or any identifying account data.
+  return kind === "begin-checkout"
+    ? /^start_[a-f0-9]{32}$/.test(value)
+    : /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        value,
+      );
 }
 
-function storageFor(kind: "begin-checkout" | "purchase"): Storage | null {
+function storageFor(kind: ConversionKind): Storage | null {
   const browser = browserWindow();
   if (!browser) return null;
   try {
@@ -278,17 +338,11 @@ function storageFor(kind: "begin-checkout" | "purchase"): Storage | null {
   }
 }
 
-function dedupeKey(
-  kind: "begin-checkout" | "purchase",
-  reference: string,
-): string {
+function dedupeKey(kind: ConversionKind, reference: string): string {
   return `${DEDUPE_PREFIX}${kind}:${reference}`;
 }
 
-function wasTracked(
-  kind: "begin-checkout" | "purchase",
-  reference: string,
-): boolean {
+function wasTracked(kind: ConversionKind, reference: string): boolean {
   const key = dedupeKey(kind, reference);
   if (memoryDedupe.has(key)) return true;
   try {
@@ -298,10 +352,7 @@ function wasTracked(
   }
 }
 
-function markTracked(
-  kind: "begin-checkout" | "purchase",
-  reference: string,
-): void {
+function markTracked(kind: ConversionKind, reference: string): void {
   const key = dedupeKey(kind, reference);
   memoryDedupe.add(key);
   try {
@@ -311,19 +362,17 @@ function markTracked(
   }
 }
 
-function pendingPurchaseKey(transactionId: string): string {
-  return `${PENDING_PURCHASE_PREFIX}${transactionId}`;
+function pendingKey(kind: ConversionKind, reference: string): string {
+  return `${DEDUPE_PREFIX}pending-${kind}:${reference}`;
 }
 
-function clearPendingGoogleAdsPurchases(): void {
-  cancelPendingPurchaseRetry();
-  const storage = storageFor("purchase");
+function clearGoogleAdsStorage(storage: Storage | null): void {
   if (!storage) return;
   try {
     const keys: string[] = [];
     for (let index = 0; index < storage.length; index += 1) {
       const key = storage.key(index);
-      if (key?.startsWith(PENDING_PURCHASE_PREFIX)) keys.push(key);
+      if (key?.startsWith("swv:google-ads:")) keys.push(key);
     }
     for (const key of keys) storage.removeItem(key);
   } catch {
@@ -331,149 +380,143 @@ function clearPendingGoogleAdsPurchases(): void {
   }
 }
 
-function storePendingGoogleAdsPurchase(
-  purchase: Omit<GoogleAdsPurchase, "eventCallback">,
+function storePendingConversion(
+  kind: ConversionKind,
+  reference: string,
+  { value, currency }: ConversionBase,
 ): void {
-  const storage = storageFor("purchase");
+  const storage = storageFor(kind);
   if (!storage) return;
   try {
-    const key = pendingPurchaseKey(purchase.transactionId);
-    const existing = storage.getItem(key);
-    if (!existing) {
-      const pending: PendingGoogleAdsPurchase = {
-        ...purchase,
+    const key = pendingKey(kind, reference);
+    if (!storage.getItem(key)) {
+      const pending: PendingConversion = {
+        kind,
+        reference,
+        value,
+        currency,
         createdAt: Date.now(),
       };
       storage.setItem(key, JSON.stringify(pending));
     }
-    schedulePendingPurchaseRetry();
+    schedulePendingRetry();
   } catch {
     // The conversion can still be queued without a durable browser retry.
   }
 }
 
-function removePendingGoogleAdsPurchase(transactionId: string): void {
+function removePendingConversion(
+  kind: ConversionKind,
+  reference: string,
+): void {
   try {
-    storageFor("purchase")?.removeItem(pendingPurchaseKey(transactionId));
+    storageFor(kind)?.removeItem(pendingKey(kind, reference));
   } catch {
     // A completed Google command must not fail because storage is restricted.
   }
 }
 
-function readPendingGoogleAdsPurchases(): GoogleAdsPurchase[] {
-  const storage = storageFor("purchase");
-  if (!storage) return [];
-
-  const purchases: GoogleAdsPurchase[] = [];
-  const expiredOrInvalidKeys: string[] = [];
-  try {
-    for (let index = 0; index < storage.length; index += 1) {
-      const key = storage.key(index);
-      if (!key?.startsWith(PENDING_PURCHASE_PREFIX)) continue;
-      const raw = storage.getItem(key);
-      if (!raw) continue;
-      try {
-        const pending = JSON.parse(raw) as Partial<PendingGoogleAdsPurchase>;
-        const normalized = normalizeConversion({
-          value: pending.value ?? Number.NaN,
-          currency: pending.currency ?? "",
-        });
-        if (
-          !normalized ||
-          typeof pending.transactionId !== "string" ||
-          !validReference(pending.transactionId) ||
-          typeof pending.createdAt !== "number" ||
-          !Number.isFinite(pending.createdAt) ||
-          Date.now() - pending.createdAt >
-            PENDING_PURCHASE_MAX_AGE_MILLISECONDS ||
-          Date.now() < pending.createdAt
-        ) {
-          expiredOrInvalidKeys.push(key);
+function readPendingConversions(): PendingConversion[] {
+  if (!hasGoogleAdsConsent() || !isGoogleAdsTrackingHost()) return [];
+  const pending: PendingConversion[] = [];
+  for (const kind of ["purchase", "begin-checkout"] as const) {
+    const storage = storageFor(kind);
+    if (!storage) continue;
+    try {
+      // Iterate backwards so removing an obsolete record never skips its neighbor.
+      for (let index = storage.length - 1; index >= 0; index -= 1) {
+        const key = storage.key(index);
+        if (!key) continue;
+        if (key.startsWith(LEGACY_PENDING_PREFIX)) {
+          storage.removeItem(key);
           continue;
         }
-        if (wasTracked("purchase", pending.transactionId)) {
-          expiredOrInvalidKeys.push(key);
-          continue;
+        if (!key.startsWith(pendingKey(kind, ""))) continue;
+        try {
+          const entry = JSON.parse(
+            storage.getItem(key) ?? "null",
+          ) as PendingConversion | null;
+          if (
+            entry?.kind === kind &&
+            validReference(kind, entry.reference) &&
+            key === pendingKey(kind, entry.reference) &&
+            normalizeConversion(entry) &&
+            Number.isSafeInteger(entry.createdAt) &&
+            entry.createdAt <= Date.now() &&
+            Date.now() - entry.createdAt <= MAX_PENDING_AGE[kind] &&
+            !wasTracked(kind, entry.reference)
+          ) {
+            pending.push(entry);
+            continue;
+          }
+        } catch {
+          // Remove unreadable entries below.
         }
-        purchases.push({
-          transactionId: pending.transactionId,
-          value: normalized.value,
-          currency: normalized.currency,
-        });
-      } catch {
-        expiredOrInvalidKeys.push(key);
+        storage.removeItem(key);
       }
+    } catch {
+      // The other storage may still be available.
     }
-    for (const key of expiredOrInvalidKeys) storage.removeItem(key);
-  } catch {
-    return [];
   }
-  return purchases;
+  return pending;
 }
 
-function cancelPendingPurchaseRetry(): void {
-  if (pendingPurchaseRetryTimer !== null && typeof window !== "undefined") {
-    window.clearTimeout(pendingPurchaseRetryTimer);
+function cancelPendingRetry(): void {
+  if (retryTimer !== null && typeof window !== "undefined") {
+    window.clearTimeout(retryTimer);
   }
-  pendingPurchaseRetryTimer = null;
-  pendingPurchaseRetryAttempt = 0;
+  retryTimer = null;
+  retryAttempt = 0;
 }
 
-function schedulePendingPurchaseRetry(): void {
+function schedulePendingRetry(): void {
   const browser = browserWindow();
   if (
     !browser ||
-    pendingPurchaseRetryTimer !== null ||
-    pendingPurchaseRetryAttempt >=
-      PENDING_PURCHASE_RETRY_DELAYS_MILLISECONDS.length ||
+    retryTimer !== null ||
+    retryAttempt >= RETRY_DELAYS_MILLISECONDS.length ||
     !hasGoogleAdsConsent() ||
     !isGoogleAdsTrackingHost()
   ) {
     return;
   }
 
-  const delay =
-    PENDING_PURCHASE_RETRY_DELAYS_MILLISECONDS[pendingPurchaseRetryAttempt];
-  pendingPurchaseRetryAttempt += 1;
-  pendingPurchaseRetryTimer = browser.setTimeout(() => {
-    pendingPurchaseRetryTimer = null;
+  const delay = RETRY_DELAYS_MILLISECONDS[retryAttempt];
+  retryAttempt += 1;
+  retryTimer = browser.setTimeout(() => {
+    retryTimer = null;
     if (!hasGoogleAdsConsent() || !isGoogleAdsTrackingHost()) return;
-    void retryPendingGoogleAdsPurchases().finally(() => {
-      if (readPendingGoogleAdsPurchases().length === 0) {
-        cancelPendingPurchaseRetry();
+    void retryPendingGoogleAdsConversions().finally(() => {
+      if (readPendingConversions().length === 0) {
+        cancelPendingRetry();
       } else {
-        schedulePendingPurchaseRetry();
+        schedulePendingRetry();
       }
     });
   }, delay);
 }
 
-async function trackConversion({
-  kind,
-  reference,
-  destination,
-  conversion,
-}: {
-  kind: "begin-checkout" | "purchase";
-  reference: string;
-  destination: string;
-  conversion: ConversionBase;
-}): Promise<boolean> {
+async function trackConversion(
+  kind: ConversionKind,
+  reference: string,
+  conversion: ConversionBase,
+): Promise<boolean> {
   const normalized = normalizeConversion(conversion);
   const key = dedupeKey(kind, reference);
   if (
     !normalized ||
-    !validReference(reference) ||
-    wasTracked(kind, reference) ||
-    pendingConversions.has(key) ||
+    !validReference(kind, reference) ||
     !hasGoogleAdsConsent() ||
-    !isGoogleAdsTrackingHost()
+    !isGoogleAdsTrackingHost() ||
+    wasTracked(kind, reference) ||
+    inFlightConversions.has(key)
   ) {
     return false;
   }
 
-  pendingConversions.add(key);
+  inFlightConversions.add(key);
   try {
+    storePendingConversion(kind, reference, normalized);
     const prepared = prepareGoogleAdsTag();
     if (!prepared || !hasGoogleAdsConsent()) return false;
     if (wasTracked(kind, reference)) return false;
@@ -495,10 +538,13 @@ async function trackConversion({
       // gtag.js is designed to drain this queue after it loads; waiting first can
       // lose a purchase when the success page navigates away on a cold request.
       prepared.tag("event", "conversion", {
-        send_to: destination,
+        send_to:
+          kind === "purchase"
+            ? GOOGLE_ADS_PURCHASE_DESTINATION
+            : GOOGLE_ADS_BEGIN_CHECKOUT_DESTINATION,
         value: normalized.value,
         currency: normalized.currency,
-        ...(kind === "purchase" ? { transaction_id: reference } : {}),
+        transaction_id: reference,
         event_callback: () => finish(true),
         event_timeout: GOOGLE_ADS_EVENT_TIMEOUT_MILLISECONDS,
       });
@@ -506,71 +552,46 @@ async function trackConversion({
         if (!loaded) finish(false);
       });
     });
-    if (!processed) return false;
+    if (!processed || !hasGoogleAdsConsent() || consentGranted !== true)
+      return false;
 
     markTracked(kind, reference);
+    removePendingConversion(kind, reference);
+    if (readPendingConversions().length === 0) cancelPendingRetry();
     try {
       normalized.eventCallback?.();
     } catch {
       // A consumer callback must never turn a processed conversion into a retry.
     }
     return true;
+  } catch {
+    // A failing third-party tag must not stop checkout or a later retry.
+    return false;
   } finally {
-    pendingConversions.delete(key);
+    inFlightConversions.delete(key);
   }
 }
 
 export function trackGoogleAdsBeginCheckout({
-  sessionId,
+  conversionId,
   ...conversion
 }: GoogleAdsBeginCheckout): Promise<boolean> {
-  return trackConversion({
-    kind: "begin-checkout",
-    reference: sessionId,
-    destination: GOOGLE_ADS_BEGIN_CHECKOUT_DESTINATION,
-    conversion,
-  });
+  return trackConversion("begin-checkout", conversionId, conversion);
 }
 
-export async function trackGoogleAdsPurchase({
+export function trackGoogleAdsPurchase({
   transactionId,
   ...conversion
 }: GoogleAdsPurchase): Promise<boolean> {
-  const normalized = normalizeConversion(conversion);
-  if (
-    normalized &&
-    validReference(transactionId) &&
-    !wasTracked("purchase", transactionId) &&
-    hasGoogleAdsConsent() &&
-    isGoogleAdsTrackingHost()
-  ) {
-    storePendingGoogleAdsPurchase({
-      transactionId,
-      value: normalized.value,
-      currency: normalized.currency,
-    });
-  }
-
-  const tracked = await trackConversion({
-    kind: "purchase",
-    reference: transactionId,
-    destination: GOOGLE_ADS_PURCHASE_DESTINATION,
-    conversion,
-  });
-  if (tracked || wasTracked("purchase", transactionId)) {
-    removePendingGoogleAdsPurchase(transactionId);
-    if (readPendingGoogleAdsPurchases().length === 0) {
-      cancelPendingPurchaseRetry();
-    }
-  }
-  return tracked;
+  return trackConversion("purchase", transactionId, conversion);
 }
 
-export async function retryPendingGoogleAdsPurchases(): Promise<number> {
+export async function retryPendingGoogleAdsConversions(): Promise<number> {
   if (!hasGoogleAdsConsent() || !isGoogleAdsTrackingHost()) return 0;
   let tracked = 0;
-  for (const purchase of readPendingGoogleAdsPurchases()) {
-    if (await trackGoogleAdsPurchase(purchase)) tracked += 1;
+  for (const { kind, reference, value, currency } of readPendingConversions()) {
+    if (await trackConversion(kind, reference, { value, currency }))
+      tracked += 1;
   }
   return tracked;
 }

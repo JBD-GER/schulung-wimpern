@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { getCurrentUser } from "@/lib/server/auth";
 import { observeAuthSession } from "@/lib/server/auth-sessions";
+import { paidConversionValueCents } from "@/lib/server/checkout-conversion";
 import {
   clearCheckoutIntentCookie,
   requireCheckoutIntent,
@@ -29,11 +30,19 @@ const inputSchema = z.object({
     .max(255),
 });
 
-async function orderConfirmation(orderId: string) {
+async function orderConfirmation(
+  orderId: string,
+  userId: string,
+  sessionId: string,
+) {
   const { data, error } = await getSupabaseAdmin()
     .from("orders")
-    .select("amount_total,currency,tax_amount,billing_snapshot")
+    .select(
+      "id,user_id,amount_total,currency,tax_amount,billing_snapshot,payment_status,payment_source,paid_at,refunded_at,stripe_checkout_session_id,stripe_payment_intent_id,enrollments!enrollments_order_id_fkey(user_id,status,access_type)",
+    )
     .eq("id", orderId)
+    .eq("user_id", userId)
+    .eq("stripe_checkout_session_id", sessionId)
     .eq("payment_status", "paid")
     .single();
   if (error || !data || data.amount_total === null || !data.currency) {
@@ -55,6 +64,10 @@ async function orderConfirmation(orderId: string) {
     amountTotal: data.amount_total,
     currency: data.currency,
     taxAmount: data.tax_amount,
+    conversionValueCents: await paidConversionValueCents(
+      data,
+      data.enrollments?.length === 1 ? data.enrollments[0] : null,
+    ),
   };
 }
 
@@ -161,7 +174,11 @@ export async function POST(request: Request) {
     if (new Date(intent.expires_at).getTime() <= Date.now()) {
       await clearCheckoutIntentCookie();
       if (currentUser?.id === intent.auth_user_id) {
-        const order = await orderConfirmation(intent.provisioned_order_id);
+        const order = await orderConfirmation(
+          intent.provisioned_order_id,
+          currentUser.id,
+          input.sessionId,
+        );
         return Response.json(
           {
             status: "active",
@@ -297,7 +314,11 @@ export async function POST(request: Request) {
         "Die Teilnehmer-Sitzung konnte nicht abschließend bestätigt werden.",
       );
     }
-    const order = await orderConfirmation(intent.provisioned_order_id);
+    const order = await orderConfirmation(
+      intent.provisioned_order_id,
+      currentUser.id,
+      input.sessionId,
+    );
     await clearCheckoutIntentCookie();
     return Response.json(
       {

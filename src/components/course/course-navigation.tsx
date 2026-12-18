@@ -83,11 +83,8 @@ export function CourseNavigation({
   );
 
   return (
-    <aside
-      className="lg:sticky lg:top-8 lg:self-start"
-      aria-label="Kursnavigation"
-    >
-      <details className="group rounded-2xl border border-line bg-white shadow-card lg:hidden">
+    <aside aria-label="Kursnavigation">
+      <details className="group rounded-2xl border border-line bg-white shadow-card">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-5 font-bold text-navy marker:hidden">
           <span>Alle Lektionen & Fortschritt</span>
           <ChevronDown
@@ -111,30 +108,6 @@ export function CourseNavigation({
           </Link>
         </div>
       </details>
-
-      <div className="hidden overflow-hidden rounded-2xl border border-line bg-white shadow-card lg:block">
-        <div className="border-b border-line bg-[#f3ede5] p-5">
-          <p className="text-xs font-extrabold tracking-[0.13em] text-[#795f35] uppercase">
-            Kursfortschritt
-          </p>
-          <ProgressBar
-            value={progress}
-            label={`${completedCount} von 7 abgeschlossen`}
-            className="mt-4"
-          />
-        </div>
-        <div className="max-h-[calc(100dvh-19rem)] overflow-y-auto p-3">
-          <NavigationList lessons={lessons} currentSlug={currentSlug} />
-        </div>
-        <div className="border-t border-line p-4">
-          <Link
-            href="/schulung"
-            className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-navy text-sm font-bold text-navy transition-colors hover:bg-ivory"
-          >
-            <ArrowLeft aria-hidden="true" className="size-4" /> Zurück zum Kurs
-          </Link>
-        </div>
-      </div>
     </aside>
   );
 }

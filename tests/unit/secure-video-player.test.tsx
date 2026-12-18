@@ -58,7 +58,11 @@ describe("SecureVideoPlayer", () => {
       )
       .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({ watchedPercent: 90, quizAvailable: true }),
+          JSON.stringify({
+            watchedPercent: 90,
+            videoCompleted: true,
+            quizAvailable: false,
+          }),
           {
             status: 200,
             headers: { "content-type": "application/json" },
@@ -90,7 +94,7 @@ describe("SecureVideoPlayer", () => {
     });
     expect(screen.getByText("90 % angesehen")).toBeVisible();
     expect(
-      screen.getByText("90 % erreicht – Wissenstest freigeschaltet"),
+      screen.getByText("90 % erreicht – Praxis freigeschaltet"),
     ).toBeVisible();
   });
 
@@ -109,7 +113,11 @@ describe("SecureVideoPlayer", () => {
       .mockReturnValueOnce(firstProgress)
       .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({ watchedPercent: 90, quizAvailable: true }),
+          JSON.stringify({
+            watchedPercent: 90,
+            videoCompleted: true,
+            quizAvailable: false,
+          }),
           {
             status: 200,
             headers: { "content-type": "application/json" },
@@ -152,38 +160,38 @@ describe("SecureVideoPlayer", () => {
     );
   });
 
-  it("zeigt bei bereits bestätigter Freischaltung die Quiz-Aktion und löst nur die Navigation aus", async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify(playbackPayload), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
-    );
-    const navigate = vi.fn();
-    window.addEventListener(
-      "quiz-navigate:30000000-0000-4000-8000-000000000001",
-      navigate,
-    );
-
+  it("setzt ein begonnenes Video fort und öffnet die Praxis nur bei bestätigtem Fortschritt", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(playbackPayload), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ videoCompleted: true, quizAvailable: false }),
+          { status: 200 },
+        ),
+      );
+    const unlocked = vi.fn();
     render(
       <SecureVideoPlayer
         lessonId="30000000-0000-4000-8000-000000000001"
         lessonTitle="Testlektion"
-        initialWatchedPercent={90}
-        initialQuizAvailable
+        initialWatchedPercent={45}
+        initialWatchedSeconds={452}
+        onVideoCompleted={unlocked}
       />,
     );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Wissenstest starten" }),
-    );
-
-    expect(navigate).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    window.removeEventListener(
-      "quiz-navigate:30000000-0000-4000-8000-000000000001",
-      navigate,
-    );
+    await waitFor(() => expect(player.currentTime).toBe(452));
+    expect(unlocked).not.toHaveBeenCalled();
+    player.currentTime = 900;
+    await act(async () => listeners.get("timeupdate")?.());
+    await waitFor(() => expect(unlocked).toHaveBeenCalledTimes(1));
+    expect(
+      screen.getByRole("link", { name: "Zur Praxisaufgabe" }),
+    ).toHaveAttribute("href", "#praxis");
+    expect(
+      screen.queryByRole("button", { name: "Wissenstest starten" }),
+    ).not.toBeInTheDocument();
   });
 
   it("behält einen fehlgeschlagenen Stand vorgemerkt und speichert ihn über die Retry-Aktion", async () => {
@@ -208,7 +216,11 @@ describe("SecureVideoPlayer", () => {
       )
       .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({ watchedPercent: 90, quizAvailable: true }),
+          JSON.stringify({
+            watchedPercent: 90,
+            videoCompleted: true,
+            quizAvailable: false,
+          }),
           {
             status: 200,
             headers: { "content-type": "application/json" },
@@ -235,7 +247,7 @@ describe("SecureVideoPlayer", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(
-      await screen.findByText("90 % erreicht – Wissenstest freigeschaltet"),
+      await screen.findByText("90 % erreicht – Praxis freigeschaltet"),
     ).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Erneut speichern" }),
@@ -283,7 +295,7 @@ describe("SecureVideoPlayer", () => {
         lessonId="30000000-0000-4000-8000-000000000001"
         lessonTitle="Testlektion"
         initialWatchedPercent={100}
-        quizCompleted
+        videoCompleted
       />,
     );
 

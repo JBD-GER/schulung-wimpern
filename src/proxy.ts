@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isSupabaseUrl } from "@/lib/env";
 
 function isProtectedPath(pathname: string) {
   if (
@@ -31,11 +32,13 @@ function legacyCourseRedirect(request: NextRequest, authenticated: boolean) {
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
   const supabaseUrl =
-    process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL;
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+    process.env.SUPABASE_URL?.trim();
   const supabaseAnonKey =
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY;
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+    process.env.SUPABASE_ANON_KEY?.trim();
 
-  if (!supabaseUrl || !supabaseAnonKey) {
+  if (!isSupabaseUrl(supabaseUrl) || !supabaseAnonKey) {
     if (isLegacyCoursePath(request.nextUrl.pathname)) {
       return legacyCourseRedirect(request, false);
     }

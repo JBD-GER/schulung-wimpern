@@ -22,7 +22,7 @@ export default function NotFound() {
             <ArrowLeft className="size-5" aria-hidden="true" />
             Zur Startseite
           </ButtonLink>
-          <ButtonLink href="/#inhalte" variant="secondary">
+          <ButtonLink href="/weiterbildung#inhalte" variant="secondary">
             <BookOpen className="size-5" aria-hidden="true" />
             Kursinhalte
           </ButtonLink>

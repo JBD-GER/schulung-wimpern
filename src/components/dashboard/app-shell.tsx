@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ChevronRight, ShieldCheck } from "lucide-react";
+import { ChevronRight, ShieldCheck, LifeBuoy, LogOut } from "lucide-react";
+import styles from "./learner.module.css";
 import { Logo } from "@/components/ui/logo";
 import type { ShellData } from "@/components/dashboard/data";
 import {
@@ -15,15 +16,32 @@ export function AppShell({
   user: ShellData;
 }) {
   return (
-    <div className="min-h-dvh bg-ivory">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-72 border-r border-line bg-white lg:flex lg:flex-col">
-        <div className="flex h-24 items-center border-b border-line px-7">
+    <div className={styles.workspace}>
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-line bg-white lg:flex lg:flex-col">
+        <div className="flex h-24 items-center px-6">
           <Logo />
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-8">
+        <div className="flex-1 overflow-y-auto px-5 py-5">
+          <p className="mb-3 pl-3.5 text-[0.65rem] font-extrabold tracking-[0.16em] text-muted uppercase">
+            Mein Lernbereich
+          </p>
           <DesktopNavigation isAdmin={user.isAdmin} />
         </div>
-        <div className="border-t border-line p-5">
+        <div className="space-y-1 px-5 pb-5">
+          <Link
+            href="/kontakt"
+            className="flex min-h-11 items-center gap-3 rounded-xl px-3.5 text-sm font-bold text-muted hover:bg-ivory"
+          >
+            <LifeBuoy aria-hidden className="size-4" /> Hilfe & Kontakt
+          </Link>
+          <Link
+            href="/profil?bereich=abmelden"
+            className="flex min-h-11 items-center gap-3 rounded-xl px-3.5 text-sm font-bold text-muted hover:bg-ivory"
+          >
+            <LogOut aria-hidden className="size-4" /> Abmelden
+          </Link>
+        </div>
+        <div className="border-t border-line p-4">
           <Link
             href="/profil"
             className="group flex items-center gap-3 rounded-xl p-2.5 transition-colors hover:bg-ivory"
@@ -47,9 +65,11 @@ export function AppShell({
         </div>
       </aside>
 
-      <div className="lg:pl-72">
+      <div className="lg:pl-64">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-line bg-white/95 px-4 backdrop-blur sm:px-6 lg:hidden">
-          <Logo compact />
+          <Logo
+            className={user.isAdmin ? "max-[355px]:[&>span]:hidden" : undefined}
+          />
           <div className="flex items-center gap-2">
             {user.isAdmin ? (
               <Link
@@ -71,7 +91,7 @@ export function AppShell({
         </header>
         <main
           id="hauptinhalt"
-          className="mx-auto min-h-dvh w-full max-w-[1480px] px-4 py-7 pb-28 sm:px-7 sm:py-10 lg:px-10 lg:py-12 lg:pb-12 xl:px-14"
+          className="mx-auto min-h-dvh w-full max-w-[1480px] px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-7 sm:pt-10 lg:px-8 lg:py-10 xl:px-12"
         >
           {children}
         </main>

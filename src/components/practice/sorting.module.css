@@ -1,0 +1,269 @@
+.sorting {
+  container: sorting / inline-size;
+  min-width: 0;
+  color: var(--navy);
+}
+
+.toolbar,
+.undo,
+.label,
+.buttons button,
+.summary span {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.toolbar {
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.progress {
+  min-width: 0;
+  max-width: 10rem;
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress div {
+  display: flex;
+  gap: 4px;
+  margin-top: 5px;
+  width: 90%;
+}
+
+.progress i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: #e7ded2;
+}
+
+.progress [data-filled="true"] {
+  background: #876336;
+}
+
+.undo {
+  min-height: 44px;
+  border-radius: 10px;
+}
+.undo:disabled {
+  color: #77736f;
+}
+.undo:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.deck {
+  isolation: isolate;
+  display: grid;
+  padding: 1.65rem 5% 1.1rem;
+  border-radius: 20px;
+  background: radial-gradient(ellipse at 42% 42%, #fff8f1, #f3e5d7);
+  overflow: hidden;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.deck:active {
+  cursor: grabbing;
+}
+
+/* Shared grid cell keeps the stack and controls steady for different texts. */
+.card {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  place-items: center;
+  min-height: 11.5rem;
+  gap: 0.8rem;
+  padding: 1.125rem clamp(0.75rem, 5cqi, 1.75rem) 0.75rem;
+  background: white;
+  border: 1px solid #dfcfbe;
+  box-shadow: 0 6px 12px #5039260e;
+  border-radius: 16px;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-18px) scale(0.85);
+  transition:
+    transform 230ms cubic-bezier(0.24, 0.72, 0.2, 1),
+    opacity 150ms;
+}
+
+.card[data-depth="0"] {
+  z-index: 3;
+  opacity: 1;
+  transform: none;
+}
+.card[data-depth="1"] {
+  z-index: 2;
+  opacity: 1;
+  transform: translateY(-8px) scaleX(0.95);
+  background: #fffcf8;
+}
+.card[data-depth="2"] {
+  z-index: 1;
+  opacity: 1;
+  transform: translateY(-15px) scaleX(0.88);
+  background: #f9f2ea;
+}
+.card[data-side] {
+  z-index: 4;
+  transform: translateX(-82%) rotate(-12deg);
+}
+.card[data-side="1"] {
+  transform: translateX(82%) rotate(12deg);
+}
+
+.label {
+  color: #7e582c;
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  font-size: 0.675rem;
+  font-weight: 800;
+}
+
+.card p {
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  font:
+    550 clamp(1.0625rem, 5.2cqi, 1.375rem) / 1.4 var(--font-playfair),
+    Georgia,
+    serif;
+  letter-spacing: -0.02em;
+}
+
+.card .reading {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.375rem, 8cqi, 2rem);
+}
+
+.card > svg {
+  color: #927656;
+}
+
+.hint {
+  margin-top: 0.7rem;
+  text-align: center;
+  color: #615d58;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.sorting [data-side="0"] {
+  --side-color: #784b3c;
+  --side-bg: #faeee7;
+}
+.sorting [data-side="1"] {
+  --side-color: #275568;
+  --side-bg: #e7f2f4;
+}
+
+.buttons button,
+.summary span {
+  background: var(--side-bg);
+  color: var(--side-color);
+  font-weight: 750;
+}
+
+.buttons button {
+  min-height: 3.125rem;
+  justify-content: center;
+  padding: 0.6rem 0.25rem;
+  border-radius: 14px;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  transition:
+    color 140ms,
+    background-color 140ms;
+}
+
+.buttons button[data-active="true"],
+.buttons button:active {
+  color: white;
+  background: var(--side-color);
+}
+
+@media (hover: hover) {
+  .buttons button:hover {
+    box-shadow: inset 0 0 0 1px var(--side-color);
+  }
+}
+
+.summary {
+  display: grid;
+  border: 1px solid var(--line);
+  padding-inline: 1rem;
+  border-radius: 16px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  animation: rise 220ms ease-out;
+}
+
+.summary li {
+  padding-block: 0.75rem;
+}
+
+.summary li + li {
+  border-top: 1px solid var(--line);
+}
+
+.summary span {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 7px;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.75rem;
+  margin-bottom: 0.4rem;
+}
+.summary span[data-wrong="true"] {
+  background: #fff0eb;
+  color: #8d3224;
+  box-shadow: inset 0 0 0 1px #c4503c;
+}
+
+@container sorting (max-width: 340px) {
+  .buttons button {
+    flex-direction: column;
+    font-size: 0.8125rem;
+    gap: 4px;
+  }
+  .buttons button > svg {
+    order: -1;
+  }
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(5px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .buttons button,
+  .summary {
+    transition: none;
+    animation: none;
+  }
+}

@@ -40,6 +40,7 @@ describe("Zahlungserfolg", () => {
               transactionId: "50000000-0000-4000-8000-000000000001",
               productName: "Online-Schulung Wimpernverlängerung",
               amountTotal: 34900,
+              conversionValueCents: 29329,
               currency: "eur",
               taxAmount: 5571,
             },
@@ -69,7 +70,7 @@ describe("Zahlungserfolg", () => {
     expect(googleAds.purchase).toHaveBeenCalledWith(
       expect.objectContaining({
         transactionId: "50000000-0000-4000-8000-000000000001",
-        value: 349,
+        value: 293.29,
         currency: "EUR",
         eventCallback: expect.any(Function),
       }),
@@ -95,6 +96,7 @@ describe("Zahlungserfolg", () => {
               transactionId: "50000000-0000-4000-8000-000000000002",
               productName: "Online-Schulung Wimpernverlängerung",
               amountTotal: 34900,
+              conversionValueCents: 29329,
               currency: "eur",
               taxAmount: 5571,
             },
@@ -134,6 +136,7 @@ describe("Zahlungserfolg", () => {
               transactionId: "50000000-0000-4000-8000-000000000003",
               productName: "Online-Schulung Wimpernverlängerung",
               amountTotal: 34900,
+              conversionValueCents: 29329,
               currency: "eur",
               taxAmount: 5571,
             },
@@ -163,6 +166,92 @@ describe("Zahlungserfolg", () => {
     expect(navigation.replace).toHaveBeenCalledWith("/dashboard");
   });
 
+  it.each([undefined, null, 0, -1, 12000.3, "10017", 11920, 11921])(
+    "zeigt die Bestellung bei ungültigem Nettowert %s ohne Ads-Meldung an",
+    async (conversionValueCents) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          Response.json({
+            status: "active",
+            order: {
+              transactionId: "50000000-0000-4000-8000-000000000004",
+              productName: "Online-Schulung Wimpernverlängerung",
+              amountTotal: 11920,
+              conversionValueCents,
+              currency: "eur",
+              taxAmount: 1903,
+            },
+          }),
+        ),
+      );
+
+      render(<PaymentStatus />);
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(screen.getByText(/119,20/)).toBeVisible();
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(navigation.replace).toHaveBeenCalledWith("/dashboard");
+      expect(googleAds.purchase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("meldet den rabattierten Nettowert erst nach einer aktiven Zahlungsbestätigung", async () => {
+    const order = {
+      transactionId: "50000000-0000-4000-8000-000000000005",
+      productName: "Online-Schulung Wimpernverlängerung",
+      amountTotal: 11920,
+      conversionValueCents: 10017,
+      currency: "eur",
+      taxAmount: 1903,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ status: "pending", order }))
+        .mockResolvedValueOnce(Response.json({ status: "active", order })),
+    );
+    render(<PaymentStatus />);
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(googleAds.purchase).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(2200));
+    expect(googleAds.purchase).toHaveBeenCalledExactlyOnceWith({
+      transactionId: order.transactionId,
+      value: 100.17,
+      currency: "EUR",
+      eventCallback: expect.any(Function),
+    });
+  });
+
+  it("verwendet auch nach einem externen Rücksprung ausschließlich die bestätigten Bestelldaten", async () => {
+    const order = {
+      transactionId: "50000000-0000-4000-8000-000000000006",
+      productName: "Online-Schulung Wimpernverlängerung",
+      amountTotal: 12521,
+      conversionValueCents: 12521,
+      currency: "eur",
+      taxAmount: 0,
+    };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ error: "checkout_intent_required" }, { status: 401 }),
+      )
+      .mockResolvedValueOnce(Response.json({ status: "active", order }));
+    vi.stubGlobal("fetch", fetch);
+    render(<PaymentStatus />);
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(fetch.mock.calls[1][0]).toBe(
+      "/api/checkout/status?session_id=cs_test_confirmed",
+    );
+    expect(googleAds.purchase).toHaveBeenCalledExactlyOnceWith({
+      transactionId: order.transactionId,
+      value: 125.21,
+      currency: "EUR",
+      eventCallback: expect.any(Function),
+    });
+  });
+
   it("verweigert den Erfolgszustand ohne serverseitige UUID der Bestellung", async () => {
     vi.stubGlobal(
       "fetch",
@@ -174,6 +263,7 @@ describe("Zahlungserfolg", () => {
               transactionId: "cs_test_confirmed",
               productName: "Online-Schulung Wimpernverlängerung",
               amountTotal: 14900,
+              conversionValueCents: 12521,
               currency: "eur",
               taxAmount: 2379,
             },
@@ -197,6 +287,7 @@ describe("Zahlungserfolg", () => {
     ).not.toBeInTheDocument();
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
     expect(navigation.replace).not.toHaveBeenCalled();
+    expect(googleAds.purchase).not.toHaveBeenCalled();
   });
 
   it("beendet Polling bei administrativ gesperrtem Zugang ohne neuen Checkout-Link", async () => {

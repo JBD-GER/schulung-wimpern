@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  ClipboardCheck,
+  ArrowRight,
   LoaderCircle,
   Play,
   RefreshCw,
@@ -35,7 +35,7 @@ type TokenPayload = {
 
 type ProgressPayload = {
   watchedPercent?: number;
-  quizAvailable?: boolean;
+  videoCompleted?: boolean;
 };
 
 let streamSdkPromise: Promise<void> | null = null;
@@ -75,6 +75,11 @@ function loadStreamSdk() {
     document.head.appendChild(script);
   });
 
+  streamSdkPromise = streamSdkPromise.catch((error) => {
+    document.querySelector("script[data-stream-player-sdk]")?.remove();
+    streamSdkPromise = null;
+    throw error;
+  });
   return streamSdkPromise;
 }
 
@@ -106,22 +111,22 @@ export function SecureVideoPlayer({
   lessonId,
   lessonTitle,
   initialWatchedPercent,
-  initialQuizAvailable = false,
-  quizCompleted = false,
+  initialWatchedSeconds = 0,
+  videoCompleted = false,
   previewMode = false,
-  onQuizUnlocked,
+  onVideoCompleted,
 }: {
   lessonId: string;
   lessonTitle: string;
   initialWatchedPercent: number;
-  initialQuizAvailable?: boolean;
-  quizCompleted?: boolean;
+  initialWatchedSeconds?: number;
+  videoCompleted?: boolean;
   previewMode?: boolean;
-  onQuizUnlocked?: () => void;
+  onVideoCompleted?: () => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const currentTimeRef = useRef(0);
-  const furthestPositionRef = useRef(0);
+  const currentTimeRef = useRef(videoCompleted ? 0 : initialWatchedSeconds);
+  const furthestPositionRef = useRef(initialWatchedSeconds);
   const durationRef = useRef(0);
   const progressDirtyRef = useRef(false);
   const lastFlushRef = useRef(0);
@@ -131,7 +136,7 @@ export function SecureVideoPlayer({
   const flushProgressRef = useRef<(keepalive?: boolean) => Promise<void>>(
     async () => undefined,
   );
-  const quizConfirmedRef = useRef(initialQuizAvailable || quizCompleted);
+  const confirmedRef = useRef(videoCompleted);
   const [token, setToken] = useState<TokenPayload | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
@@ -139,9 +144,7 @@ export function SecureVideoPlayer({
   const [message, setMessage] = useState<string | null>(null);
   const [progressSaveFailed, setProgressSaveFailed] = useState(false);
   const [watchedPercent, setWatchedPercent] = useState(initialWatchedPercent);
-  const [quizAvailable, setQuizAvailable] = useState(
-    initialQuizAvailable && !quizCompleted,
-  );
+  const [justUnlocked, setJustUnlocked] = useState(false);
   const [requestKey, setRequestKey] = useState(0);
   const readOnlyPreview = previewMode || token?.previewMode === true;
   const completedReplay = token?.replayMode === true;
@@ -202,15 +205,10 @@ export function SecureVideoPlayer({
             );
             setWatchedPercent((current) => Math.max(current, confirmedPercent));
           }
-          if (
-            result.quizAvailable === true &&
-            !quizCompleted &&
-            !quizConfirmedRef.current
-          ) {
-            quizConfirmedRef.current = true;
-            setQuizAvailable(true);
-            onQuizUnlocked?.();
-            window.dispatchEvent(new Event(`quiz-unlocked:${lessonId}`));
+          if (result.videoCompleted && !confirmedRef.current) {
+            confirmedRef.current = true;
+            setJustUnlocked(true);
+            onVideoCompleted?.();
           }
           setProgressSaveFailed(false);
           setMessage(null);
@@ -236,7 +234,7 @@ export function SecureVideoPlayer({
         }
       }
     },
-    [lessonId, onQuizUnlocked, progressReadOnly, quizCompleted],
+    [lessonId, onVideoCompleted, progressReadOnly],
   );
 
   useEffect(() => {
@@ -259,6 +257,10 @@ export function SecureVideoPlayer({
       if (progressReadOnly || durationRef.current <= 0) return;
 
       const boundedPosition = Math.min(durationRef.current, currentTime);
+      const crossedThreshold =
+        !confirmedRef.current &&
+        boundedPosition >= durationRef.current * 0.9 &&
+        furthestPositionRef.current < durationRef.current * 0.9;
       if (boundedPosition > furthestPositionRef.current) {
         furthestPositionRef.current = boundedPosition;
         progressDirtyRef.current = true;
@@ -270,7 +272,7 @@ export function SecureVideoPlayer({
         );
       }
 
-      if (Date.now() - lastFlushRef.current >= 15_000) {
+      if (crossedThreshold || Date.now() - lastFlushRef.current >= 15_000) {
         void flushProgress();
       }
     },
@@ -321,14 +323,17 @@ export function SecureVideoPlayer({
       .then(() => {
         if (cancelled || !window.Stream || !iframeRef.current) return;
         player = window.Stream(iframeRef.current);
-        if (currentTimeRef.current > 0) {
+        const resumeAt = currentTimeRef.current;
+        const resume = () => {
+          if (!player || !resumeAt) return;
           try {
-            player.currentTime = currentTimeRef.current;
+            player.currentTime = resumeAt;
           } catch {
-            // A refreshed player may reject seeking until its metadata is ready.
-            // The furthest stored playhead remains intact on the server.
+            // Some browsers only accept a seek after the first frame.
           }
-        }
+        };
+        if (player.duration > 0) resume();
+        else listeners.push(["loadedmetadata", resume]);
         const onTimeUpdate = () => {
           if (!player) return;
           recordTime(player.currentTime, player.duration);
@@ -361,11 +366,13 @@ export function SecureVideoPlayer({
         for (const [eventName, listener] of listeners)
           player.addEventListener(eventName, listener);
       })
-      .catch(() =>
+      .catch(() => {
+        if (cancelled) return;
+        setStatus("error");
         setMessage(
-          "Der Videoplayer ist geladen, aber die automatische Fortschrittserfassung ist noch nicht verfügbar.",
-        ),
-      );
+          "Der Videoplayer konnte nicht gestartet werden. Prüfe deine Verbindung.",
+        );
+      });
 
     return () => {
       cancelled = true;
@@ -412,11 +419,15 @@ export function SecureVideoPlayer({
   return (
     <section
       id="kursvideo"
-      aria-labelledby="video-heading"
+      aria-label={`Kursvideo: ${lessonTitle}`}
       className="scroll-mt-24"
     >
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#111820] shadow-[0_18px_48px_rgba(17,24,32,.22)]">
-        <div className="relative aspect-video">
+        <div
+          className={
+            status === "error" ? "relative min-h-72" : "relative aspect-video"
+          }
+        >
           {status === "loading" ? (
             <div className="absolute inset-0 grid place-items-center text-white">
               <div className="text-center">
@@ -499,6 +510,7 @@ export function SecureVideoPlayer({
           </div>
           {!progressReadOnly ? (
             <ProgressBar
+              inverse
               value={watchedPercent}
               label="Videofortschritt"
               showValue={false}
@@ -529,44 +541,26 @@ export function SecureVideoPlayer({
           ) : null}
         </div>
       ) : null}
-      {quizAvailable && !progressReadOnly ? (
-        <div className="mt-4 flex flex-col gap-4 rounded-xl border border-success/25 bg-success/[.065] p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            className="flex items-start gap-3"
+      {justUnlocked && !progressReadOnly ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/25 bg-success/[.065] p-4">
+          <p
             role="status"
-            aria-live="polite"
+            className="flex items-center gap-2 text-sm font-bold text-success"
           >
-            <CheckCircle2
-              aria-hidden="true"
-              className="mt-0.5 size-5 shrink-0 text-success"
-            />
-            <div>
-              <p className="text-sm font-bold text-navy">
-                90&nbsp;% erreicht – Wissenstest freigeschaltet
-              </p>
-              <p className="mt-1 text-xs leading-5 text-muted">
-                Dein Fortschritt wurde bestätigt. Du kannst den Wissenstest
-                jetzt beginnen.
-              </p>
-            </div>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            className="shrink-0"
-            onClick={() =>
-              window.dispatchEvent(new Event(`quiz-navigate:${lessonId}`))
-            }
+            <CheckCircle2 aria-hidden className="size-5 shrink-0" />
+            90 % erreicht – Praxis freigeschaltet
+          </p>
+          <a
+            href="#praxis"
+            className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-navy hover:underline"
           >
-            <ClipboardCheck aria-hidden="true" className="size-4" />
-            Wissenstest starten
-          </Button>
+            Zur Praxisaufgabe <ArrowRight aria-hidden className="size-4" />
+          </a>
         </div>
-      ) : !completedReplay ? (
+      ) : !videoCompleted && !progressReadOnly ? (
         <p className="mt-3 flex items-center gap-2 text-xs text-muted">
-          <Play aria-hidden="true" className="size-3.5" />
-          Der Wissenstest wird ab 90 % erreichtem Videofortschritt
-          freigeschaltet.
+          <Play aria-hidden className="size-3.5 shrink-0" />
+          Ab 90 % Videofortschritt kannst du die Praxisaufgabe lösen.
         </p>
       ) : null}
     </section>

@@ -42,10 +42,12 @@ export default function PrivacyPage() {
       <section>
         <h2>2. Überblick und Rechtsgrundlagen</h2>
         <p>
-          Wir verarbeiten Daten nur für die Bereitstellung und Absicherung der
+          Wir verarbeiten Daten für die Bereitstellung und Absicherung der
           Website, die Zahlungsabwicklung, die Vertragserfüllung, den
           Kursfortschritt, Wissenstests, Zertifikate, Support sowie die
-          Erfüllung gesetzlicher Pflichten.
+          Erfüllung gesetzlicher Pflichten. Mit deiner jeweiligen Einwilligung
+          messen wir außerdem die Nutzung der Website und den Erfolg unserer
+          Anzeigen.
         </p>
         <ul>
           <li>
@@ -63,7 +65,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             Art. 6 Abs. 1 Buchst. a DSGVO in Verbindung mit § 25 Abs. 1 TDDDG
-            für die freiwillige anonyme Webstatistik.
+            für die freiwillige anonyme Webstatistik und die getrennt wählbare
+            Erfolgsmessung mit Google Ads.
           </li>
         </ul>
         <p>
@@ -174,21 +177,26 @@ export default function PrivacyPage() {
       </section>
 
       <section>
-        <h2>7. Kursnutzung, Videofortschritt und Wissenstests</h2>
+        <h2>7. Videofortschritt, Praxisaufgaben und Wissenstests</h2>
         <p>
           Für den Lernpfad verarbeiten wir Einschreibung, Kursversion,
           freigeschaltete Lektionen, die höchste erreichte Videoposition,
           Fortschrittszeitpunkte, Testversuche, abgegebene Antworten und
-          Ergebnisse. Das Vorspulen ist möglich; die erreichte Position kann
-          deshalb den Fortschritt erhöhen. Ab 90 Prozent wird der zugehörige
-          Wissenstest freigeschaltet. Nach bestandenem Test wird die nächste
-          Lektion freigegeben.
+          Ergebnisse. Du kannst vorspulen. Die erreichte Position kann dadurch
+          den Fortschritt erhöhen. Ab 90 Prozent öffnen sich die Praxisaufgaben.
+          Für deren Abschluss prüfen wir die eingereichten Lösungen auf dem
+          Server. Im Lernstand speichern wir den Abschlusszeitpunkt der
+          Übungseinheit, keine einzelnen Übungsantworten. Anschließend wird
+          der Wissenstest verfügbar. Nach bestandenem Test wird die nächste
+          Lektion freigegeben. Bereits bestandene oder anerkannte Lektionen
+          bleiben abgeschlossen.
         </p>
         <p>
           Die Daten dienen der Vertragserfüllung nach Art. 6 Abs. 1 Buchst. b
           DSGVO und sind ausschließlich dem jeweiligen Konto sowie besonders
-          berechtigten Administratorinnen zugänglich. Richtige Lösungsschlüssel
-          werden vor einer Abgabe nicht an den Browser übertragen.
+          berechtigten Administratorinnen zugänglich. Die Übungshilfen für die
+          Praxisaufgaben werden im Browser bereitgestellt. Die Lösungsschlüssel
+          für Wissenstests werden vor der Abgabe nicht an den Browser übertragen.
         </p>
       </section>
 
@@ -307,13 +315,26 @@ export default function PrivacyPage() {
         <p>
           Wenn du gesondert zustimmst, laden wir das Google-Tag von Google
           Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland. Wir
-          messen damit ausschließlich, ob der Stripe-Zahlungsbereich tatsächlich
-          geladen wurde und ob eine Bestellung nach serverseitiger
-          Zahlungsbestätigung erfolgreich war. Beim Kauf übermitteln wir den
-          Bestellwert, die Währung und eine zufällige technische Bestellkennung
-          zur Vermeidung von Doppelzählungen. Namen, E-Mail-Adressen,
-          Rechnungsanschriften und Zahlungsdaten werden von uns nicht als
-          Conversion-Werte an Google übergeben.
+          messen damit zwei Schritte im Buchungsablauf.
+        </p>
+        <ul>
+          <li>
+            Den <strong>Zahlungsstart</strong> erfassen wir einmal pro Vorgang,
+            wenn du nach erfolgreicher Prüfung deiner Eingaben die Zahlung bei
+            Stripe auslöst.
+          </li>
+          <li>
+            Einen <strong>Kauf</strong> erfassen wir erst, wenn unser Server die
+            erfolgreiche Zahlung bestätigt hat.
+          </li>
+        </ul>
+        <p>
+          Für beide Ereignisse erhält Google den Nettobetrag nach Abzug etwaiger
+          Rabatte und die jeweilige Währung. Um Doppelzählungen zu vermeiden,
+          übermitteln wir beim Zahlungsstart eine pseudonyme Vorgangskennung und
+          beim Kauf eine pseudonyme Bestellkennung. Namen, E-Mail-Adressen,
+          Rechnungsanschriften und Angaben zu deinem Zahlungsmittel übermitteln
+          wir für diese Messung nicht.
         </p>
         <p>
           Die Verarbeitung und der Zugriff auf optionale Speicherungen beginnen
@@ -336,10 +357,10 @@ export default function PrivacyPage() {
       <section id="cookie-einstellungen" className="scroll-mt-28">
         <h2>13. Cookies und vergleichbare Speicherungen</h2>
         <p>
-          Wir setzen nur die folgenden eigenen notwendigen Speicherungen ein.
-          Optionale Statistik und Conversion-Messung werden getrennt durch die
-          gespeicherte Auswahl gesteuert; Vercel Web Analytics selbst setzt
-          dabei keine Drittanbieter-Cookies.
+          Die folgenden Speicherungen dienen notwendigen Funktionen oder der von
+          dir gewählten Erfolgsmessung. Über Statistik und Google Ads
+          entscheidest du getrennt. Vercel Web Analytics selbst setzt keine
+          Drittanbieter-Cookies.
         </p>
         <ul>
           <li>
@@ -382,7 +403,25 @@ export default function PrivacyPage() {
             Widerruf laden wir das Google-Tag nicht weiter und löschen
             zugängliche _gcl_-Speicherungen soweit technisch möglich.
           </li>
+          <li>
+            Um Doppelzählungen bei Google Ads zu vermeiden, speichern wir mit
+            deiner Einwilligung die Kennungen bereits gemeldeter Zahlungsstarts
+            bis zum Ende der Sitzung im Tab (<strong>sessionStorage</strong>).
+            Die Kennungen gemeldeter Käufe bleiben im lokalen Browserspeicher (
+            <strong>localStorage</strong>), bis du deine Einwilligung widerrufst
+            oder die Websitedaten löschst.
+          </li>
         </ul>
+        <p>
+          Bei ausstehenden Meldungen speichern wir im jeweiligen Browserspeicher
+          die pseudonyme Kennung, den Nettobetrag, die Währung und den
+          Zeitpunkt. Nur solange deine Einwilligung gilt, versuchen wir die
+          Übermittlung erneut. Für den Zahlungsstart ist das bis zum Ende der
+          Sitzung und höchstens 48 Stunden lang möglich, für einen Kauf bis zu
+          90 Tage. Abgelaufene Meldungen löschen wir bei der nächsten Prüfung.
+          Bei Widerruf stoppen wir weitere Versuche und löschen die zugänglichen
+          Einträge für Google Ads.
+        </p>
         <p>
           Im aktiv geöffneten Zahlungsschritt kann Stripe notwendige
           Betrugspräventions- und Zahlungsspeicherungen setzen, insbesondere
@@ -563,7 +602,7 @@ export default function PrivacyPage() {
       <section>
         <h2>21. Stand und Änderungen</h2>
         <p>
-          Stand: 21. Juli 2026. Wir aktualisieren diese Hinweise, wenn sich
+          Stand: 18. Dezember 2026. Wir aktualisieren diese Hinweise, wenn sich
           Funktionen, Anbieter oder Rechtsgrundlagen wesentlich ändern. Eine
           neue optionale Verarbeitung wird nicht ohne die erforderliche erneute
           Einwilligung gestartet.

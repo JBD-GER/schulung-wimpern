@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { requireEnv } from "@/lib/env";
 import {
   CONSENT_COOKIE,
   CONSENT_ID_COOKIE,
+  CONSENT_MAX_AGE_SECONDS,
+  cookieConsentVersion,
   serializePrivacyConsent,
   type PrivacyConsent,
 } from "@/lib/privacy-consent";
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
       maximum: 30,
       windowSeconds: 3600,
     });
-    const currentVersion = requireEnv("NEXT_PUBLIC_COOKIE_CONSENT_VERSION");
+    const currentVersion = cookieConsentVersion();
     if (input.version !== currentVersion) {
       return Response.json(
         {
@@ -106,7 +107,7 @@ export async function POST(request: Request) {
       secure,
       sameSite: "lax",
       path: "/",
-      maxAge: 180 * 24 * 60 * 60,
+      maxAge: CONSENT_MAX_AGE_SECONDS,
       priority: "medium",
     });
     response.cookies.set(CONSENT_ID_COOKIE, anonymousId, {

@@ -6,13 +6,15 @@ Die Anwendung basiert auf Next.js 16 (App Router, React 19, TypeScript strict), 
 
 ## Enthalten
 
-- öffentliche SEO-/Verkaufsseite, FAQ, Kontakt und vorbereitete Rechtstextseiten
+- Startseite und Kursdetailseite unter `/weiterbildung` mit zwei frei spielbaren Probelektionen, Dashboard-Einblicken, Kursplan und Buchung
+- Einwilligungsdialog mit Consent Mode v2 im Basic Mode und getrennten Schaltern für Statistik und Google Ads
+- FAQ, Kontakt und vorbereitete Rechtstextseiten
 - Kontoerstellung im dreistufigen Checkout und sicherer Login
 - Stripe Payment Element ohne Weiterleitung auf eine gehostete Checkout-Seite
 - serverseitig aus Stripe geladener Produktname, Preis, Währung sowie verbindliche Steuer- und Gesamtsumme
 - idempotente Stripe-Webhooks als einzige automatische Freischaltungsquelle
 - geschütztes Dashboard, sieben sequenziell freigeschaltete Lektionen und privater Videoplayer
-- versionsgebundener Videofortschritt anhand des höchsten erreichten Abspielpunkts und Quizfreigabe ab 90 %
+- versionsgebundener Videofortschritt mit Praxisfreigabe ab 90 % und Freigabe des Wissenstests nach vier gelösten Aufgaben pro Lektion
 - fünf serverseitig bewertete Fragen je Lektion, 4/5-Bestehensgrenze und unbegrenzte Wiederholung
 - private, idempotente PDF-Zertifikate mit nicht erratbarer Nummer, Hash und öffentlicher datensparsamer Prüfung
 - transaktionale E-Mails mit HTML, Plain-Text, Event-Idempotenz und Zertifikatsanhang
@@ -20,6 +22,19 @@ Die Anwendung basiert auf Next.js 16 (App Router, React 19, TypeScript strict), 
 - Supabase-Migrationen, RLS, Kurs-/Quiz-Seed und Importwerkzeug für Altteilnehmerinnen
 - Sicherheitsheader, `noindex` für geschützte Seiten, Sitemap, robots.txt und Weiterleitungen
 - Vitest-, Playwright- und Barrierefreiheitsprüfungen
+
+## Interaktive Übungen lokal ansehen
+
+Im Entwicklungsmodus öffnet `/aufgaben` alle 28 Praxisaufgaben und die Styling-Probelektion. Mit der Auswahl und den Pfeilen kann man direkt wechseln und die Lösung aufklappen. Die Vorschau speichert keinen Kursfortschritt. Direktlinks bleiben nach dem Neuladen erhalten. Beispiele sind `/aufgaben?aufgabe=8` für die Applikation und `/aufgaben?aufgabe=24` für das Erstgespräch. Im Produktionsbuild antwortet diese Route mit HTTP 404. Das öffentliche Beispiel ist unter `/#probelektion` und `/weiterbildung#probelektion` erreichbar.
+
+Die Start- und Detailseite zeigen unter `#lernplattform` je drei Dashboard-Ansichten mit fiktiven Daten für Mobilgeräte und Desktop. Das gerahmte Zertifikatsmuster ist unter `#zertifikat` zu finden. Die Druckversion liegt in `output/pdf`. Die Entwicklerumgebung lädt auch nach einer positiven Auswahl keine Messskripte von Google oder Vercel.
+
+### Vor dem Einsatz des neuen Lernpfads
+
+1. Videoinhalte, Aufgaben, Herstellerhinweise und die statische Bewertungsangabe (fünf Sterne, 48 Bewertungen) fachlich bzw. anhand der Bewertungsunterlagen prüfen. Die Augenaufnahme ist eine generierte Illustration.
+2. AGB und Datenschutztexte beschreiben die vier Praxisaufgaben je Lektion und die Speicherung des Abschlusszeitpunkts. Bei jeder inhaltlichen Änderung die Fassung und Prüfsumme nach der [Deployment-Anleitung](docs/DEPLOYMENT.md) aktualisieren.
+3. Vor der App-Aktualisierung die Migration `20261218112748_lesson_practice.sql` anwenden. Hinweise zu bestehenden Kursabschlüssen stehen in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+4. Signierte Videowiedergabe, Kursabschluss und Zertifikatsversand mit den vorgesehenen Diensten sowie den Checkout im Stripe-Testmodus prüfen. Der lokale Checkout führt bei fehlender Konfiguration keine echten Zahlungen aus.
 
 ## Voraussetzungen
 

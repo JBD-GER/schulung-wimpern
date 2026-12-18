@@ -1,0 +1,177 @@
+@font-face {
+  font-family: "Studio Garamond";
+  src: url("/brand/certificate/CormorantGaramond-SemiBold.woff2")
+    format("woff2");
+  font-display: swap;
+  font-weight: 600;
+}
+@font-face {
+  font-family: "Studio Garamond";
+  src: url("/brand/certificate/CormorantGaramond-MediumItalic.woff2")
+    format("woff2");
+  font-display: swap;
+  font-style: italic;
+  font-weight: 500;
+}
+.school {
+  --title: "Studio Garamond", var(--font-playfair), Georgia, serif;
+  --copper: #875932;
+  --muted: #545d69;
+}
+.school :is(h1, h2) {
+  text-wrap: balance;
+}
+.school :global(#probelektion) :is(h2, h3) {
+  text-wrap: pretty;
+}
+.school :is(h1, .heading) {
+  color: var(--navy);
+  letter-spacing: -0.043em;
+  font: 600 clamp(2.4rem, 4.35vw, 4.3rem)/1.01 var(--title);
+}
+.school :is(h1, .heading) em {
+  color: var(--copper);
+  font-weight: 500;
+}
+.school .tag {
+  font-size: clamp(0.65rem, 0.86vw, 0.75rem);
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  color: var(--copper);
+}
+.tag::before {
+  content: "";
+  background: var(--gold);
+  width: 2.5rem;
+  height: 1px;
+}
+.school .homeTitle {
+  font-size: clamp(2rem, 4.95vw, 5.1rem);
+  line-height: 1;
+  letter-spacing: -0.051em;
+  margin: 1.55rem 0 1.4rem;
+}
+.homeTitle em {
+  display: block;
+  font-size: 1.32em;
+  line-height: 1.02;
+}
+.cover {
+  display: grid;
+  grid-template-columns: minmax(0, 53fr) minmax(0, 47fr);
+  margin-inline: auto;
+  max-width: 1920px;
+  min-height: clamp(35rem, 45vw, 47rem);
+  background: #faf6f0;
+}
+.intro {
+  align-self: center;
+  padding: clamp(3rem, 5vw, 6rem) 2rem clamp(3rem, 5vw, 6rem)
+    max(3.2vw, calc((100vw - 1300px) / 2));
+}
+.byline {
+  display: flex;
+  align-items: center;
+  gap: 0.95rem;
+  padding-top: clamp(1.45rem, 2.1vw, 2.3rem);
+  margin-top: clamp(1.45rem, 2.1vw, 2.3rem);
+  border-top: 1px solid #dcd1c3;
+  max-width: 30rem;
+}
+.school .detailTitle {
+  margin-top: 1.2rem;
+  line-height: 1;
+  font-size: clamp(2.2rem, 4.35vw, 4.45rem);
+}
+.detailTitle em {
+  display: block;
+  font-size: 1.16em;
+}
+.photo {
+  position: relative;
+  min-width: 0;
+}
+.photo > figure {
+  position: absolute;
+  inset: 0;
+}
+.detail {
+  min-height: clamp(37rem, 46vw, 44rem);
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  background: #fff;
+}
+.detail .intro {
+  padding: 2.6rem max(3.2vw, calc((100vw - 1300px) / 2)) 2.6rem
+    clamp(2rem, 5.2vw, 6rem);
+}
+@media (min-width: 1600px) {
+  .intro {
+    padding-left: 9vw;
+  }
+  .detail .intro {
+    padding-right: 9vw;
+    padding-left: 4vw;
+  }
+}
+@media (max-width: 1039px) {
+  .cover {
+    grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+  }
+  .detail {
+    grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
+  }
+  .detail .intro {
+    padding-left: 2.5rem;
+  }
+}
+@media (max-width: 859px) {
+  .cover,
+  .detail {
+    grid-template-columns: 100%;
+    min-height: auto;
+  }
+  .photo {
+    aspect-ratio: 2.1;
+    order: -1;
+  }
+  .detail .photo {
+    display: none;
+  }
+  .intro,
+  .detail .intro {
+    padding: 2rem max(5vw, calc((100vw - 650px) / 2)) 2.2rem;
+  }
+  .school :is(.homeTitle, .detailTitle) {
+    font-size: min(9.3vw, 4.3rem);
+    margin-block: 1.2rem 1rem;
+  }
+  .homeTitle em {
+    font-size: 1.28em;
+  }
+  .byline {
+    padding-top: 1.2rem;
+    margin-top: 1.25rem;
+  }
+  .tag::before {
+    width: 1.8rem;
+  }
+  .school .tag {
+    gap: 0.65rem;
+    letter-spacing: 0.15em;
+  }
+}
+@media (max-width: 540px) {
+  .photo {
+    aspect-ratio: 1.59;
+  }
+  .intro {
+    padding-top: 1.65rem;
+  }
+  .school .detailTitle {
+    font-size: 9.55vw;
+  }
+}

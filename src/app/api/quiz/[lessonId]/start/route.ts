@@ -1,3 +1,4 @@
+import { practiceSatisfied } from "@/lib/learning-progress";
 import { randomInt } from "node:crypto";
 
 import {
@@ -77,7 +78,9 @@ export async function POST(
     const [progressResult, courseResult] = await Promise.all([
       admin
         .from("lesson_progress")
-        .select("video_completed,course_version")
+        .select(
+          "video_completed,course_version,practice_completed_at,quiz_passed,legacy_completed",
+        )
         .eq("user_id", user.id)
         .eq("lesson_id", lesson.id)
         .maybeSingle(),
@@ -102,6 +105,14 @@ export async function POST(
         403,
         "Sieh dir zuerst mindestens 90 % des Videos an.",
         "video_incomplete",
+      );
+    }
+
+    if (!practiceSatisfied(progress)) {
+      throw new HttpError(
+        403,
+        "Schließe zuerst die Praxisaufgabe ab.",
+        "practice_incomplete",
       );
     }
 
@@ -202,6 +213,12 @@ export async function POST(
         .select("id")
         .single();
       if (!error && data) attempt = data;
+      else if (error?.code === "PRA01")
+        throw new HttpError(
+          403,
+          "Schließe zuerst die Praxisaufgabe ab.",
+          "practice_incomplete",
+        );
       else if (!error || error.code !== "23505") {
         throw new HttpError(
           503,

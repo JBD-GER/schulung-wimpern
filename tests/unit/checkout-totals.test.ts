@@ -13,10 +13,20 @@ function stripeTotals(
       | "total_details"
       | "currency"
       | "automatic_tax"
+      | "metadata"
+      | "status"
+      | "payment_status"
+      | "mode"
+      | "livemode"
     >
   > = {},
 ) {
   return {
+    metadata: { checkout_intent_id: "intent-a" },
+    status: "open" as const,
+    payment_status: "unpaid" as const,
+    mode: "payment" as const,
+    livemode: true,
     amount_subtotal: 34900,
     amount_total: 41531,
     currency: "EUR",
@@ -45,6 +55,8 @@ describe("Stripe-authoritative checkout totals", () => {
       total: 41531,
       currency: "eur",
       taxBehavior: "exclusive",
+      conversionId: expect.stringMatching(/^start_[a-f0-9]{32}$/),
+      conversionValueCents: 34900,
       automaticTaxEnabled: true,
       automaticTaxStatus: "complete",
     });
@@ -64,6 +76,8 @@ describe("Stripe-authoritative checkout totals", () => {
     );
 
     expect(totals.status).toBe("pending");
+    expect(totals.conversionValueCents).toBeNull();
+    expect(totals.conversionId).toBeNull();
     expect(totals.automaticTaxStatus).toBe("requires_location_inputs");
   });
 
@@ -105,7 +119,13 @@ describe("Stripe-authoritative checkout totals", () => {
       "inclusive",
     );
 
-    expect(totals).toMatchObject({ status: "ready", tax: 0, total: 34900 });
+    expect(totals).toMatchObject({
+      status: "ready",
+      tax: 0,
+      total: 34900,
+      conversionValueCents: null,
+      conversionId: null,
+    });
   });
 
   it("returns Stripe's discount and recalculated inclusive tax without local arithmetic", () => {
@@ -129,7 +149,47 @@ describe("Stripe-authoritative checkout totals", () => {
       tax: 1903,
       total: 11920,
       currency: "eur",
+      conversionValueCents: 10017,
     });
+  });
+
+  it("uses the same opaque start ID after a promotion replaces the Stripe session", () => {
+    const first = getCheckoutTotals(stripeTotals(), "exclusive");
+    const promoted = getCheckoutTotals(
+      stripeTotals({
+        amount_total: 35700,
+        total_details: {
+          amount_discount: 4900,
+          amount_tax: 5700,
+          amount_shipping: 0,
+        },
+      }),
+      "exclusive",
+    );
+    const other = getCheckoutTotals(
+      stripeTotals({ metadata: { checkout_intent_id: "intent-b" } }),
+      "exclusive",
+    );
+    expect(promoted.conversionId).toEqual(first.conversionId);
+    expect(promoted.conversionValueCents).toBe(30000);
+    expect(other.conversionId).not.toEqual(first.conversionId);
+  });
+
+  it("does not export sandbox, expired, paid or unbound checkout starts", () => {
+    for (const raw of [
+      stripeTotals({ livemode: false }),
+      stripeTotals({ status: "expired" }),
+      stripeTotals({ payment_status: "paid" }),
+      stripeTotals({ metadata: null }),
+      stripeTotals({ currency: "jpy" }),
+      stripeTotals({ total_details: null }),
+      stripeTotals({ amount_total: 1 }),
+    ]) {
+      expect(getCheckoutTotals(raw, "exclusive")).toMatchObject({
+        conversionValueCents: null,
+        conversionId: null,
+      });
+    }
   });
 
   it("keeps totals pending when Stripe has not supplied the discount breakdown", () => {

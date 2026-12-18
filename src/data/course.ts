@@ -9,7 +9,7 @@ export const COURSE = {
   version: "2026.1",
   learningMinutes: 420,
   learningScope:
-    "ca. 7 Stunden inklusive Videos, Wissenstests und ergänzender Materialien",
+    "ca. 7 Stunden inklusive Videos, interaktiver Aufgaben, Wissenstests und ergänzender Materialien",
 } as const;
 
 export type Lesson = {
@@ -144,7 +144,7 @@ export const FAQS = [
   {
     question: "Wie lange dauert die Schulung?",
     answer:
-      "Der Lernumfang beträgt etwa sieben Stunden inklusive Videos, Wissenstests und ergänzender Materialien. Die sieben Videos haben zusammen eine Laufzeit von rund vier Stunden und 54 Minuten.",
+      "Der Lernumfang beträgt etwa sieben Stunden inklusive Videos, interaktiver Aufgaben, Wissenstests und ergänzender Materialien. Die sieben Videos haben zusammen eine Laufzeit von rund vier Stunden und 54 Minuten.",
   },
   {
     question: "Wann erhalte ich Zugang?",
@@ -156,9 +156,19 @@ export const FAQS = [
     answer: COURSE_ACCESS_DESCRIPTION,
   },
   {
+    question: "Was kann ich online praktisch üben?",
+    answer:
+      "Du gestaltest Längenverläufe am Auge, isolierst einzelne Wimpern in einer vergrößerten Ansicht und richtest eine Extension am Modell aus. Du bekommst direkt Feedback und kannst jede Aufgabe wiederholen. Die Handgriffe mit der Pinzette übst du zusätzlich am Übungsmodell.",
+  },
+  {
+    question: "Sind die Aufgaben Teil des Abschlusses?",
+    answer:
+      "Ja. Zu jeder der sieben Videolektionen gehören vier interaktive Aufgaben. Sobald alle vier gelöst und gespeichert sind, geht es zum Wissenstest. Die kostenlose Probelektion kannst du unabhängig vom Kurs ausprobieren.",
+  },
+  {
     question: "Wie funktionieren die Wissenstests?",
     answer:
-      "Nach mindestens 90 Prozent angesehenem Video wird der Test freigeschaltet. Er enthält fünf Fragen mit jeweils vier Antwortmöglichkeiten. Ausgewertet wird erst, nachdem du alle Antworten abgegeben hast.",
+      "Sobald du im Video mindestens 90 Prozent erreicht und die vier Praxisaufgaben gelöst hast, kannst du den Wissenstest starten. Er enthält fünf Fragen mit jeweils vier Antwortmöglichkeiten. Du erhältst das Ergebnis nach der Abgabe.",
   },
   {
     question: "Wie viele Fragen muss ich richtig beantworten?",
@@ -173,7 +183,7 @@ export const FAQS = [
   {
     question: "Wann erhalte ich das Zertifikat?",
     answer:
-      "Sobald du alle sieben Lektionen und Wissenstests bestanden hast, wird dein persönliches Abschlusszertifikat erstellt. Du kannst es im Dashboard herunterladen und erhältst es zusätzlich per E-Mail.",
+      "Nach allen sieben bestandenen Lektionen bestätigst du die Schreibweise deines Namens. Dann wird dein persönliches Abschlusszertifikat erstellt. Du kannst es im Dashboard herunterladen und erhältst es zusätzlich per E-Mail.",
   },
   {
     question: "Ist das Zertifikat staatlich anerkannt?",
@@ -203,7 +213,7 @@ export const FAQS = [
   {
     question: "Gibt es ein Abonnement?",
     answer:
-      "Nein. Du leistest eine einmalige Zahlung; es gibt keine automatische Verlängerung.",
+      "Nein. Du leistest eine einmalige Zahlung. Es gibt keine automatische Verlängerung.",
   },
   {
     question: "Wie werden die Videos geschützt?",

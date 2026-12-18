@@ -674,10 +674,26 @@ export function ProfileWorkspace({
   const CurrentIcon = currentSection.icon;
 
   return (
-    <div className="mt-8 grid gap-6 lg:grid-cols-[17rem_minmax(0,1fr)]">
+    <div className="mt-6 grid min-w-0 gap-4 lg:mt-8 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-6">
+      <label className="block min-w-0 lg:hidden">
+        <span className="sr-only">Profilbereich auswählen</span>
+        <select
+          value={section}
+          onChange={(event) =>
+            setSection(event.currentTarget.value as SectionId)
+          }
+          className="min-h-12 w-full rounded-xl border border-line bg-white px-3 text-base font-bold text-navy"
+        >
+          {sections.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <nav
         aria-label="Profilbereiche"
-        className="rounded-2xl border border-line bg-white p-2 shadow-card lg:self-start"
+        className="hidden rounded-2xl border border-line bg-white p-2 shadow-card lg:block lg:self-start"
       >
         <div
           role="tablist"

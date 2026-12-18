@@ -71,7 +71,7 @@ export default function OpenGraphImage() {
               letterSpacing: 3,
             }}
           >
-            100 % ONLINE · 7 LEKTIONEN
+            7 VIDEOS · 28 INTERAKTIVE AUFGABEN
           </div>
           <div
             style={{

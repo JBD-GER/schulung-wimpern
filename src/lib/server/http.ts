@@ -65,7 +65,7 @@ export async function readJson(request: Request): Promise<unknown> {
 export function assertSameOrigin(request: Request): void {
   const origin = request.headers.get("origin");
   const fetchSite = request.headers.get("sec-fetch-site");
-  const requestOrigin = new URL(request.url).origin;
+  const requestUrl = new URL(request.url);
   if (fetchSite && !["same-origin", "same-site", "none"].includes(fetchSite)) {
     throw new HttpError(
       403,
@@ -73,7 +73,21 @@ export function assertSameOrigin(request: Request): void {
       "csrf_rejected",
     );
   }
-  if (origin && origin !== requestOrigin) {
+  if (origin && origin !== requestUrl.origin) {
+    // Next dev normalizes 127.0.0.1 to localhost on Request.url. Only
+    // reconstruct that exact loopback address, preserving scheme and port.
+    if (
+      process.env.NODE_ENV === "development" &&
+      fetchSite === "same-origin" &&
+      requestUrl.hostname === "localhost"
+    ) {
+      requestUrl.hostname = "127.0.0.1";
+      if (
+        request.headers.get("host") === requestUrl.host &&
+        origin === requestUrl.origin
+      )
+        return;
+    }
     throw new HttpError(
       403,
       "Die Anfrage wurde aus Sicherheitsgründen abgelehnt.",

@@ -64,12 +64,16 @@ assertApprovedLegalTextHash({
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  devIndicators: false,
   reactStrictMode: true,
   // Build-time fingerprint used by the server-side sale gate. It includes the
   // binding source files and concrete legal-provider environment values.
   env: { LEGAL_TEXT_CONTENT_HASH: legalTextContentHash },
   outputFileTracingIncludes: {
-    "/*": ["./node_modules/dejavu-fonts-ttf/ttf/*.ttf"],
+    "/*": [
+      "./node_modules/dejavu-fonts-ttf/ttf/*.ttf",
+      "./public/brand/certificate/*.ttf",
+    ],
   },
   async redirects() {
     return [
@@ -89,7 +93,7 @@ const nextConfig: NextConfig = {
       { source: "/anmelden", destination: "/login", statusCode: 301 },
       {
         source: "/online-kurs-wimpernverlaengerung",
-        destination: "/#inhalte",
+        destination: "/weiterbildung#inhalte",
         statusCode: 301,
       },
       {
@@ -115,7 +119,7 @@ const nextConfig: NextConfig = {
       "frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://*.stripe.com https://*.videodelivery.net https://*.cloudflarestream.com https://www.googletagmanager.com",
       "media-src 'self' blob: https://*.videodelivery.net https://*.cloudflarestream.com",
       "worker-src 'self' blob:",
-      "upgrade-insecure-requests",
+      ...(isProduction ? ["upgrade-insecure-requests"] : []),
     ].join("; ");
     const securityHeaders = [
       { key: "Content-Security-Policy", value: contentSecurityPolicy },

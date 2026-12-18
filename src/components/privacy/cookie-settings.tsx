@@ -1,6 +1,11 @@
 "use client";
 
-import { BadgeEuro, BarChart3, CheckCircle2, ShieldCheck } from "lucide-react";
+import {
+  BarChart3,
+  CircleCheck,
+  MousePointerClick,
+  ShieldCheck,
+} from "lucide-react";
 import { useState } from "react";
 
 import { usePrivacyConsent } from "@/components/privacy/consent-manager";
@@ -11,101 +16,90 @@ export function CookieSettings() {
     usePrivacyConsent();
   const [saved, setSaved] = useState(false);
 
-  async function choose(analytics: boolean, marketing: boolean) {
+  async function choose(enabled: boolean) {
     setSaved(false);
-    if (await saveConsent(analytics, marketing)) setSaved(true);
+    if (await saveConsent(enabled, enabled)) setSaved(true);
   }
+
+  const options = [
+    {
+      title: "Notwendige Cookies",
+      Icon: ShieldCheck,
+      status: "Immer aktiv",
+      detail:
+        "Sie speichern deine Auswahl und sichern Anmeldung und Buchung. Stripe wird erst im Zahlungsschritt geladen.",
+    },
+    {
+      title: "Anonyme Statistik",
+      Icon: BarChart3,
+      status: consent?.analytics ? "Aktiv" : "Aus",
+      detail:
+        "Vercel Web Analytics misst Aufrufe öffentlicher Seiten und anonyme Schritte bei der Buchung. Persönliche Kursseiten bleiben ausgenommen.",
+    },
+    {
+      title: "Google Ads",
+      Icon: MousePointerClick,
+      status: consent?.marketing ? "Aktiv" : "Aus",
+      detail:
+        "Mit deiner Einwilligung messen wir den Zahlungsstart, wenn du die Zahlung bei Stripe auslöst. Den Kauf zählen wir erst nach Bestätigung der Zahlung durch unseren Server. Google erhält jeweils den Nettobetrag nach Rabatt, die Währung und eine pseudonyme Vorgangs- oder Bestellkennung. Personalisierte Werbung und Remarketing bleiben aus.",
+    },
+  ];
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-success/20 bg-success/5 p-5">
-        <p className="flex items-center gap-2 font-bold text-navy">
-          <ShieldCheck className="size-5 text-success" aria-hidden="true" />
-          Notwendige Funktionen sind immer aktiv
-        </p>
-        <p className="mt-2 text-sm leading-6 text-muted">
-          Sie sichern deine Einwilligungsauswahl, Anmeldung, Sicherheit und den
-          von dir gestarteten Checkout. Sie werden nicht für Werbung verwendet.
-        </p>
+      <div className="divide-y divide-line rounded-3xl border border-line bg-white px-5 sm:px-7">
+        {options.map(({ title, Icon, status, detail }) => (
+          <section className="py-5" key={title}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 font-bold text-navy">
+                <Icon
+                  className="size-4 shrink-0 text-[#806135]"
+                  aria-hidden="true"
+                />
+                {title}
+              </h2>
+              <span
+                className={`rounded-full px-3 py-1 text-xs font-bold ${status === "Aus" ? "bg-ivory text-[#505b69]" : "bg-success/10 text-success"}`}
+              >
+                {status}
+              </span>
+            </div>
+            <p className="mt-2 text-sm leading-6 text-[#505b69]">{detail}</p>
+          </section>
+        ))}
       </div>
-
-      <div className="rounded-2xl border border-line bg-white p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="font-bold text-navy">Notwendig</p>
-            <p className="mt-1 text-sm leading-6 text-muted">
-              Einwilligungsstatus, Supabase-Sitzung sowie Sicherheits- und
-              Zahlungsfunktionen. Stripe wird erst im aktiv aufgerufenen
-              Zahlungsschritt geladen.
-            </p>
-          </div>
-          <span className="rounded-full bg-success/10 px-3 py-1 text-xs font-bold text-success">
-            Immer aktiv
-          </span>
-        </div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+        <Button
+          onClick={() => {
+            setSaved(false);
+            openSettings();
+          }}
+          disabled={saving}
+        >
+          Auswahl anpassen
+        </Button>
+        <Button
+          variant="secondary"
+          onClick={() => void choose(false)}
+          disabled={saving}
+        >
+          Nur notwendige verwenden
+        </Button>
+        <Button
+          variant="secondary"
+          onClick={() => void choose(true)}
+          disabled={saving}
+        >
+          Alle akzeptieren
+        </Button>
       </div>
-
-      <div className="rounded-2xl border border-line bg-white p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="flex items-center gap-2 font-bold text-navy">
-              <BarChart3 className="size-4 text-gold" aria-hidden="true" />
-              Anonyme Statistik
-            </p>
-            <p className="mt-1 text-sm leading-6 text-muted">
-              Vercel Web Analytics misst nach deiner Einwilligung aggregierte
-              Aufrufe öffentlicher Seiten und anonyme Schritte im
-              Buchungsablauf. Geschützte Kurs-, Profil-, Admin- und
-              Zahlungsbestätigungsseiten werden von automatischen Seitenaufrufen
-              ausgeschlossen. Es entstehen keine Werbeprofile.
-            </p>
-          </div>
-          <span
-            className={`rounded-full px-3 py-1 text-xs font-bold ${
-              consent?.analytics
-                ? "bg-success/10 text-success"
-                : "bg-beige text-muted"
-            }`}
-          >
-            {consent?.analytics ? "Aktiv" : "Nicht aktiv"}
-          </span>
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-line bg-white p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="flex items-center gap-2 font-bold text-navy">
-              <BadgeEuro className="size-4 text-gold" aria-hidden="true" />
-              Google-Ads-Conversion-Messung
-            </p>
-            <p className="mt-1 text-sm leading-6 text-muted">
-              Nach deiner Einwilligung messen wir ausschließlich den Start des
-              Bezahlvorgangs und einen serverseitig bestätigten Kauf. Dabei
-              werden Bestellwert, Währung und eine technische Bestellkennung
-              übermittelt. Remarketing und personalisierte Werbung bleiben
-              deaktiviert.
-            </p>
-          </div>
-          <span
-            className={`rounded-full px-3 py-1 text-xs font-bold ${
-              consent?.marketing
-                ? "bg-success/10 text-success"
-                : "bg-beige text-muted"
-            }`}
-          >
-            {consent?.marketing ? "Aktiv" : "Nicht aktiv"}
-          </span>
-        </div>
-      </div>
-
-      {saved ? (
+      {saved && !error ? (
         <p
           className="flex items-center gap-2 text-sm font-bold text-success"
           role="status"
         >
-          <CheckCircle2 className="size-4" aria-hidden="true" />
-          Deine neue Auswahl wurde gespeichert und protokolliert.
+          <CircleCheck className="size-4" aria-hidden="true" />
+          Deine Auswahl wurde gespeichert.
         </p>
       ) : null}
       {error ? (
@@ -114,33 +108,17 @@ export function CookieSettings() {
         </p>
       ) : null}
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-        <Button
-          variant="secondary"
-          onClick={() => void choose(true, true)}
-          disabled={saving}
+      <p className="text-xs leading-5 text-[#505b69]">
+        {consent
+          ? `Zuletzt geändert am ${new Date(consent.updatedAt).toLocaleString("de-DE")}. `
+          : "Du hast noch keine Auswahl gespeichert. "}
+        <a
+          href="/datenschutz#cookie-einstellungen"
+          className="font-bold text-navy underline underline-offset-4"
         >
-          Alle optionalen erlauben
-        </Button>
-        <Button
-          variant="secondary"
-          onClick={() => void choose(false, false)}
-          disabled={saving}
-        >
-          Nur notwendige verwenden
-        </Button>
-        <Button variant="ghost" onClick={openSettings} disabled={saving}>
-          Banner-Auswahl öffnen
-        </Button>
-      </div>
-
-      {consent ? (
-        <p className="text-xs leading-5 text-muted">
-          Letzte Auswahl: {new Date(consent.updatedAt).toLocaleString("de-DE")}.
-          Ein Widerruf wirkt für die Zukunft; die Rechtmäßigkeit der bis dahin
-          erfolgten Verarbeitung bleibt unberührt.
-        </p>
-      ) : null}
+          Mehr zum Datenschutz
+        </a>
+      </p>
     </div>
   );
 }

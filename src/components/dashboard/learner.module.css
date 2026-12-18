@@ -1,0 +1,221 @@
+.workspace {
+  min-height: 100dvh;
+  background: #f9f7f3;
+  --muted: #596372;
+  --warm-gold: #805f2d;
+}
+.workspace main {
+  overflow-wrap: anywhere;
+}
+.workspace button:not(:disabled),
+.workspace summary {
+  cursor: pointer;
+}
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: #806136;
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.eyebrow::before {
+  content: "";
+  width: 1.65rem;
+  height: 1px;
+  background: var(--gold);
+}
+.overview {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.8rem;
+}
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1.4rem;
+  background: var(--navy);
+  color: white;
+  padding: clamp(1.35rem, 3vw, 2.5rem);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 18rem;
+  box-shadow: 0 15px 32px #1d27331a;
+}
+.heroImage {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 50%;
+  z-index: -2;
+}
+.heroImage img {
+  object-fit: cover;
+  object-position: 54% 17%;
+}
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      var(--navy) 51%,
+      #1d2733ed 59%,
+      #1d2733b0 64%,
+      #1d273300 76%
+    ),
+    linear-gradient(0deg, #1d273361, transparent 65%);
+  z-index: -1;
+}
+.hero h2 {
+  width: 64%;
+  max-width: 24rem;
+  margin: 1rem 0;
+  font:
+    600 clamp(1.4rem, 2.1vw, 2rem)/1.2 var(--font-playfair),
+    Georgia,
+    serif;
+  letter-spacing: -0.025em;
+  text-wrap: pretty;
+  hyphens: auto;
+}
+.heroAction {
+  margin-top: 1.5rem;
+  background: #ecd5ae;
+  color: var(--navy);
+}
+.heroAction:hover {
+  background: #f4e3c9;
+}
+.progressPanel {
+  border-radius: 1.4rem;
+  border: 1px solid var(--line);
+  background: white;
+  padding: clamp(1.25rem, 2.2vw, 2rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.ring {
+  --filled: 0%;
+  display: grid;
+  aspect-ratio: 1;
+  width: 4.65rem;
+  flex-shrink: 0;
+  place-items: center;
+  background:
+    radial-gradient(closest-side, white 84%, transparent 86%),
+    conic-gradient(var(--gold) var(--filled), #f1ede7 0);
+  border-radius: 50%;
+  color: var(--navy);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+.ledger {
+  display: grid;
+  gap: 0.85rem;
+  margin-top: 1.4rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.3rem;
+}
+.ledger div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ledger dt {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.ledger dd {
+  color: var(--navy);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ledger svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--warm-gold);
+}
+@media (min-width: 768px) {
+  .overview {
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 32%);
+  }
+}
+@media (max-width: 767px) {
+  .overview {
+    gap: 0.9rem;
+    margin-top: 1rem;
+  }
+  .hero {
+    min-height: 16rem;
+  }
+  .hero h2 {
+    font-size: 1.35rem;
+    width: 70%;
+  }
+  .heroImage {
+    width: 47%;
+  }
+  .hero::before {
+    background:
+      linear-gradient(
+        90deg,
+        var(--navy) 54%,
+        #1d2733eb 63%,
+        #1d2733b8 67%,
+        transparent 79%
+      ),
+      linear-gradient(0deg, #1d273386, transparent 65%);
+  }
+  .ring {
+    width: 3.35rem;
+    font-size: 0.85rem;
+  }
+  .ledger {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.2rem;
+    margin-top: 0.9rem;
+    padding-top: 0.9rem;
+  }
+  .ledger div {
+    flex-direction: column;
+    font-size: 0.75rem;
+    gap: 0.3rem;
+  }
+  .ledger dt {
+    gap: 0.35rem;
+  }
+  .ledger div + div {
+    border-left: 1px solid var(--line);
+  }
+}
+@media (max-width: 400px) {
+  .ledger svg {
+    display: none;
+  }
+  .hero h2 {
+    font-size: 1.25rem;
+  }
+  .eyebrow {
+    font-size: 0.62rem;
+    letter-spacing: 0.11em;
+    gap: 0.4rem;
+  }
+}
+
+@media (max-width: 1023px) {
+  .workspace main :is(button, a, input, select, summary) {
+    scroll-margin-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+}

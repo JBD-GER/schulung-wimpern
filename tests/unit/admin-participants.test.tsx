@@ -1,4 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -75,6 +81,46 @@ function requestUrl(input: RequestInfo | URL) {
 }
 
 describe("Admin-Teilnehmerverwaltung", () => {
+  it("unterscheidet erledigte, offene und für Bestandsabschlüsse entfallene Praxis", async () => {
+    const item = participant("learner", "Tina", "active");
+    const completed = "2026-12-18T10:25:00.000Z";
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
+      requestUrl(input).pathname === "/api/admin/participants"
+        ? json(participantPage([item], 1, 1))
+        : json({
+            ...participantDetails(item, "active"),
+            progress: [
+              {
+                lesson_id: "one",
+                practice_completed_at: completed,
+                quiz_passed: true,
+              },
+              { lesson_id: "two", practice_completed_at: null },
+              { lesson_id: "three", legacy_completed: true },
+              { lesson_id: "four", quiz_passed: true },
+            ],
+          }),
+    );
+    const user = userEvent.setup();
+    render(<ParticipantsManager />);
+    await user.click(
+      await screen.findByRole("button", { name: /Tina Muster/ }),
+    );
+    const column = await screen.findByRole("columnheader", { name: "Praxis" });
+    const [, ...rows] = within(column.closest("table")!).getAllByRole("row");
+    const practice = rows.map((row) => within(row).getAllByRole("cell")[2]);
+    expect(practice[0].querySelector("time")).toHaveAttribute(
+      "datetime",
+      completed,
+    );
+    expect(practice[0]).toHaveTextContent(
+      new Date(completed).toLocaleDateString("de-DE", { dateStyle: "medium" }),
+    );
+    expect(practice[1]).toHaveTextContent("Offen");
+    expect(practice[2]).toHaveTextContent("Nicht erforderlich");
+    expect(practice[3]).toHaveTextContent("Nicht erforderlich");
+  });
+
   it("macht Ergebnisse nach dem ersten 25er-Block über die Pagination erreichbar", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = requestUrl(input);

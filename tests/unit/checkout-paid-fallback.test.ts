@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   reconcile: vi.fn(),
   clearCookie: vi.fn(),
   consumeBootstrap: vi.fn(),
+  order: {} as Record<string, unknown>,
 }));
 
 function queryBuilder<T>(result: T) {
@@ -32,6 +33,7 @@ const admin = vi.hoisted(() => ({
             currency: "eur",
             tax_amount: 2379,
             billing_snapshot: { productName: "Schulung Wimpernverlängerung" },
+            ...state.order,
           },
           error: null,
         }),
@@ -90,7 +92,7 @@ const provisionedIntent = {
   bootstrap_consumed_at: null,
 };
 
-function request() {
+function request(requestedSession = sessionId) {
   return new Request("http://localhost:3000/api/checkout/intent/complete", {
     method: "POST",
     headers: {
@@ -98,13 +100,14 @@ function request() {
       origin: "http://localhost:3000",
       "sec-fetch-site": "same-origin",
     },
-    body: JSON.stringify({ sessionId }),
+    body: JSON.stringify({ sessionId: requestedSession }),
   });
 }
 
 describe("bezahlter Checkout ohne rechtzeitigen Webhook", () => {
   beforeEach(() => {
     state.intents = [];
+    state.order = {};
     state.requireIntent.mockReset().mockImplementation(async () => {
       const next = state.intents.shift();
       if (!next) throw new Error("No checkout intent state queued.");
@@ -144,7 +147,50 @@ describe("bezahlter Checkout ohne rechtzeitigen Webhook", () => {
         amountTotal: 14900,
         currency: "eur",
         taxAmount: 2379,
+        conversionValueCents: null,
       },
+    });
+  });
+
+  it("uses the bound paid live order for a net conversion and ignores a duplicate without its own enrollment", async () => {
+    const liveSession = "cs_live_discounted";
+    const intent = {
+      ...provisionedIntent,
+      stripe_checkout_session_id: liveSession,
+    };
+    const linked = {
+      user_id: userId,
+      status: "active",
+      access_type: "purchase",
+    };
+    state.intents.push(intent, intent);
+    state.order = {
+      id: orderId,
+      user_id: userId,
+      payment_source: "stripe",
+      payment_status: "paid",
+      paid_at: new Date(Date.now() - 60_000).toISOString(),
+      refunded_at: null,
+      stripe_checkout_session_id: liveSession,
+      stripe_payment_intent_id: "pi_paid",
+      amount_total: 11920,
+      tax_amount: 1903,
+      enrollments: [linked],
+    };
+    const confirmed = await POST(request(liveSession));
+    expect(await confirmed.json()).toMatchObject({
+      status: "active",
+      order: {
+        amountTotal: 11920,
+        taxAmount: 1903,
+        transactionId: orderId,
+        conversionValueCents: 10017,
+      },
+    });
+    state.order.enrollments = [];
+    const duplicate = await POST(request(liveSession));
+    expect(await duplicate.json()).toMatchObject({
+      order: { conversionValueCents: null },
     });
   });
 

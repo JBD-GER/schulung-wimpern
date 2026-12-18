@@ -11,6 +11,11 @@ vi.mock("@/components/dashboard/data", () => ({
   loadCertificate: state.loadCertificate,
 }));
 
+// jsdom renders the retry UI without running the async server font renderer.
+vi.mock("@/components/course/certificate-preview", () => ({
+  CertificatePreview: () => <div>Zertifikatsvorschau</div>,
+}));
+
 vi.mock("@/components/certificate/certificate-retry-button", () => ({
   CertificateRetryButton: () => (
     <button type="button">Erstellung erneut versuchen</button>

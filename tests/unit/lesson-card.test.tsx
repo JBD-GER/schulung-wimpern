@@ -15,6 +15,9 @@ const lesson: LessonSummary = {
   topics: [],
   status: "available",
   watchedPercent: 0,
+  watchedSeconds: 0,
+  practiceCompleted: false,
+  videoCompleted: false,
   quizPassed: false,
   legacyCompleted: false,
 };

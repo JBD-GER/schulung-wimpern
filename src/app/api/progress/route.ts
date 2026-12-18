@@ -1,3 +1,4 @@
+import { practiceSatisfied } from "@/lib/learning-progress";
 import {
   assertLessonUnlocked,
   enrollmentHasDurableCompletion,
@@ -152,17 +153,29 @@ export async function PUT(request: Request) {
         503,
         "Der Fortschritt konnte nicht bestätigt werden.",
       );
-    const { count, error: quizError } = await admin
-      .from("quiz_questions")
-      .select("id", { count: "exact", head: true })
-      .eq("lesson_id", lesson.id)
-      .eq("status", "approved");
-    if (quizError)
-      throw new HttpError(
-        503,
-        "Die Quizfreigabe kann gerade nicht geprüft werden.",
-      );
-    const videoCompleted = Boolean(result?.video_completed);
+    const videoCompleted = Boolean(result.video_completed);
+    let quizAvailable = false;
+    if (videoCompleted) {
+      const [progress, quiz] = await Promise.all([
+        admin
+          .from("lesson_progress")
+          .select("practice_completed_at,quiz_passed,legacy_completed")
+          .eq("user_id", user.id)
+          .eq("lesson_id", lesson.id)
+          .eq("course_version", course.version)
+          .maybeSingle(),
+        admin
+          .from("quiz_questions")
+          .select("id", { count: "exact", head: true })
+          .eq("lesson_id", lesson.id)
+          .eq("status", "approved"),
+      ]);
+      quizAvailable =
+        !progress.error &&
+        !quiz.error &&
+        practiceSatisfied(progress.data) &&
+        quiz.count === 5;
+    }
     return Response.json(
       {
         watchedSeconds: result?.watched_seconds ?? Math.floor(reportedPosition),
@@ -175,7 +188,7 @@ export async function PUT(request: Request) {
           ),
         ),
         videoCompleted,
-        quizAvailable: videoCompleted && count === 5,
+        quizAvailable,
       },
       { headers: noStoreHeaders() },
     );

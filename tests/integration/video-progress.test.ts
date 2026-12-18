@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   rpcError: null as null | { code: string },
   watchedSeconds: 900,
   videoCompleted: true,
+  practiceCompleted: false,
   quizCount: 5,
   requireEnrollment: vi.fn(),
   assertUnlocked: vi.fn(),
@@ -74,6 +75,20 @@ const admin = vi.hoisted(() => ({
         ),
       };
     }
+    if (table === "lesson_progress") {
+      return {
+        select: vi.fn(() =>
+          resultBuilder({
+            data: {
+              practice_completed_at: state.practiceCompleted
+                ? "2026-12-18T10:00:00Z"
+                : null,
+            },
+            error: null,
+          }),
+        ),
+      };
+    }
     if (table === "quiz_questions") {
       return { select: vi.fn(() => countBuilder()) };
     }
@@ -121,6 +136,7 @@ describe("playhead-basierter Videofortschritt", () => {
     state.rpcError = null;
     state.watchedSeconds = 900;
     state.videoCompleted = true;
+    state.practiceCompleted = false;
     state.quizCount = 5;
     state.requireEnrollment.mockReset().mockResolvedValue({
       id: "enrollment-1",
@@ -149,7 +165,7 @@ describe("playhead-basierter Videofortschritt", () => {
       watchedSeconds: 900,
       watchedPercent: 90,
       videoCompleted: true,
-      quizAvailable: true,
+      quizAvailable: false,
     });
     expect(state.rpc).toHaveBeenCalledWith("record_video_progress", {
       progressing_user_id: userId,
@@ -159,6 +175,15 @@ describe("playhead-basierter Videofortschritt", () => {
     });
     expect(state.requireEnrollment).toHaveBeenCalledWith(userId, courseId);
     expect(state.assertUnlocked).toHaveBeenCalledWith(userId, lessonId);
+  });
+
+  it("gibt den Test erst nach der gespeicherten Übung frei", async () => {
+    state.practiceCompleted = true;
+    const response = await PUT(request({ currentTime: 900, duration: 1_000 }));
+    await expect(response.json()).resolves.toMatchObject({
+      videoCompleted: true,
+      quizAvailable: true,
+    });
   });
 
   it("verwirft eine stark abweichende Videolaufzeit vor dem Speichern", async () => {

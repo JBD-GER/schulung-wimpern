@@ -2,10 +2,15 @@ import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import {
+  certificateNameLayout,
+  regularFontPath,
+  headingFontPath,
+} from "./certificate-name";
 
 import fontkit from "@pdf-lib/fontkit";
-import { PDFDocument, rgb } from "pdf-lib";
+import { drawCertificateFrame, ink, brass } from "./certificate-frame";
+import { PDFDocument, rgb, setCharacterSpacing } from "pdf-lib";
 import QRCode from "qrcode";
 
 import { getSiteUrl, optionalEnv, requireEnv } from "@/lib/env";
@@ -80,69 +85,7 @@ function certificateVerificationUrl(certificateNumber: string): string {
   return `${getSiteUrl()}/zertifikat/pruefen?${search.toString()}`;
 }
 
-// Keep font files as runtime assets instead of module imports: Turbopack does
-// not transform raw TTF modules. next.config.ts explicitly includes the same
-// directory in server output tracing for production deployments.
-const fontDirectory = join(
-  process.cwd(),
-  "node_modules",
-  "dejavu-fonts-ttf",
-  "ttf",
-);
-const regularFontPath = join(fontDirectory, "DejaVuSans.ttf");
-const boldFontPath = join(fontDirectory, "DejaVuSans-Bold.ttf");
-const serifBoldFontPath = join(fontDirectory, "DejaVuSerif-Bold.ttf");
-
-export function fitCertificateName(
-  name: string,
-  measure: (text: string, size: number) => number,
-  maxWidth: number,
-): { lines: string[]; size: number; lineHeight: number } {
-  const graphemes = (value: string) =>
-    [
-      ...new Intl.Segmenter("de", { granularity: "grapheme" }).segment(value),
-    ].map((item) => item.segment);
-  const wrap = (size: number) => {
-    const lines: string[] = [];
-    let current = "";
-    const pushWord = (word: string) => {
-      const candidate = current ? `${current} ${word}` : word;
-      if (measure(candidate, size) <= maxWidth) {
-        current = candidate;
-        return;
-      }
-      if (current) {
-        lines.push(current);
-        current = "";
-      }
-      if (measure(word, size) <= maxWidth) {
-        current = word;
-        return;
-      }
-      let segment = "";
-      for (const grapheme of graphemes(word)) {
-        const next = `${segment}${grapheme}`;
-        if (segment && measure(next, size) > maxWidth) {
-          lines.push(segment);
-          segment = grapheme;
-        } else {
-          segment = next;
-        }
-      }
-      current = segment;
-    };
-    for (const word of name.trim().split(/\s+/u)) pushWord(word);
-    if (current) lines.push(current);
-    return lines;
-  };
-
-  for (let size = 31; size >= 12; size -= 0.5) {
-    const lines = wrap(size);
-    if (lines.length <= 5) return { lines, size, lineHeight: size * 1.2 };
-  }
-  // The schema caps names at 160 characters, so this is a defensive fallback.
-  return { lines: wrap(12), size: 12, lineHeight: 14.4 };
-}
+export { fitCertificateName } from "./certificate-name";
 
 export async function buildCertificatePdf(input: {
   participantName: string;
@@ -153,6 +96,7 @@ export async function buildCertificatePdf(input: {
   signatoryName: string;
   verificationUrl: string;
   signaturePath?: string;
+  specimen?: boolean;
 }): Promise<Uint8Array> {
   const document = await PDFDocument.create();
   document.registerFontkit(fontkit);
@@ -165,274 +109,173 @@ export async function buildCertificatePdf(input: {
   document.setCreationDate(input.issuedAt);
   const page = document.addPage([841.89, 595.28]);
   const { width, height } = page.getSize();
-  const [regularBytes, boldBytes, serifBoldBytes] = await Promise.all([
-    readFile(regularFontPath),
-    readFile(boldFontPath),
-    readFile(serifBoldFontPath),
+  const font = async (path: string) =>
+    document.embedFont(new Uint8Array(await readFile(path)), {
+      subset: true,
+      features: { lnum: true },
+    });
+  const [sans, serif, layout] = await Promise.all([
+    font(regularFontPath),
+    font(headingFontPath),
+    certificateNameLayout(input.participantName),
   ]);
-  const sans = await document.embedFont(new Uint8Array(regularBytes), {
-    subset: true,
-  });
-  const sansBold = await document.embedFont(new Uint8Array(boldBytes), {
-    subset: true,
-  });
-  const serifBold = await document.embedFont(new Uint8Array(serifBoldBytes), {
-    subset: true,
-  });
-  const navy = rgb(0.114, 0.153, 0.2);
-  const gold = rgb(0.69, 0.553, 0.341);
-  const ivory = rgb(0.984, 0.976, 0.965);
-  const gray = rgb(0.4, 0.439, 0.522);
-  page.drawRectangle({ x: 0, y: 0, width, height, color: ivory });
-  page.drawRectangle({
-    x: 24,
-    y: 24,
-    width: width - 48,
-    height: height - 48,
-    borderColor: navy,
-    borderWidth: 2,
-  });
-  page.drawRectangle({
-    x: 31,
-    y: 31,
-    width: width - 62,
-    height: height - 62,
-    borderColor: gold,
-    borderWidth: 0.8,
-  });
-
-  const centered = (
-    text: string,
-    y: number,
+  const nameFace = await document.embedFont(layout.bytes, { subset: true });
+  const muted = rgb(0.28, 0.316, 0.352);
+  const goldLight = rgb(0.94, 0.82, 0.59);
+  const { line } = drawCertificateFrame(page);
+  const center = width / 2;
+  const text = (
+    value: string,
+    top: number,
     size: number,
     font = sans,
-    color = navy,
+    color = ink,
+    tracking = 0,
+    x = center,
+    maxWidth = width - 138,
+    alignLeft = false,
   ) => {
-    const textWidth = font.widthOfTextAtSize(text, size);
-    page.drawText(text, { x: (width - textWidth) / 2, y, size, font, color });
-  };
-  const wordmark = "SCHULUNG WIMPERNVERLÄNGERUNG";
-  const wordmarkWidth = sansBold.widthOfTextAtSize(wordmark, 10);
-  const logoX = (width - wordmarkWidth) / 2 - 19;
-  page.drawCircle({
-    x: logoX,
-    y: 539,
-    size: 11,
-    color: navy,
-    borderColor: gold,
-    borderWidth: 1,
-  });
-  const logoSweepSegments = [
-    [
-      [-7, -1],
-      [-4, 1],
-    ],
-    [
-      [-4, 1],
-      [0, 0],
-    ],
-    [
-      [0, 0],
-      [4, 1],
-    ],
-    [
-      [4, 1],
-      [6.2, 6],
-    ],
-  ] as const;
-  const logoOuterLashSegments = [
-    [
-      [4.3, 1.4],
-      [7, 4.5],
-    ],
-    [
-      [4.7, 1.2],
-      [8, 2.5],
-    ],
-  ] as const;
-  for (const [start, end] of [...logoSweepSegments, ...logoOuterLashSegments]) {
-    page.drawLine({
-      start: { x: logoX + start[0], y: 539 + start[1] },
-      end: { x: logoX + end[0], y: 539 + end[1] },
-      thickness: 1.15,
-      color: gold,
+    if (!value) return;
+    const gaps = Math.max(Array.from(value).length - 1, 0) * tracking;
+    const fitted = Math.min(
+      size,
+      (maxWidth - gaps) / font.widthOfTextAtSize(value, 1),
+    );
+    const length = font.widthOfTextAtSize(value, fitted) + gaps;
+    if (tracking) page.pushOperators(setCharacterSpacing(tracking));
+    page.drawText(value, {
+      x: alignLeft ? x : x - length / 2,
+      y: height - top,
+      size: fitted,
+      color,
+      font,
     });
-  }
-  centered(wordmark, 535, 10, sansBold, gold);
-  centered("ZERTIFIKAT", 480, 34, serifBold, navy);
-  centered("Hiermit wird bestätigt, dass", 442, 13, sans, gray);
-  const participantLayout = fitCertificateName(
-    input.participantName,
-    (text, size) => serifBold.widthOfTextAtSize(text, size),
-    width - 150,
-  );
-  const firstNameBaseline =
-    395 +
-    ((participantLayout.lines.length - 1) * participantLayout.lineHeight) / 2;
-  participantLayout.lines.forEach((line, index) =>
-    centered(
-      line,
-      firstNameBaseline - index * participantLayout.lineHeight,
-      participantLayout.size,
-      serifBold,
-      navy,
-    ),
-  );
-  const lastNameBaseline =
-    firstNameBaseline -
-    (participantLayout.lines.length - 1) * participantLayout.lineHeight;
-  const nameRuleY = lastNameBaseline - 12;
-  page.drawLine({
-    start: { x: 75, y: nameRuleY },
-    end: { x: width - 75, y: nameRuleY },
-    thickness: 0.7,
-    color: gold,
-  });
-  centered("die Online-Schulung", nameRuleY - 33, 13, sans, gray);
-  centered(
-    "Professionelle 1:1 Wimpernverlängerung",
-    nameRuleY - 65,
-    20,
-    serifBold,
-    navy,
-  );
-  centered("erfolgreich abgeschlossen hat.", nameRuleY - 95, 13, sans, gray);
+    if (tracking) page.pushOperators(setCharacterSpacing(0));
+  };
 
-  const topics = [
-    "Rechtliche Absicherung und Datenschutz · Grundlagen der 1:1-Wimpernverlängerung",
-    "Pflege vor und nach dem Styling · Materialien und Produkte",
-    "Wimpernkleber und Remover · Kundengewinnung",
-    "Praktische Visualisierung und Anwendung",
-  ];
-  topics.forEach((topic, index) =>
-    centered(topic, nameRuleY - 132 - index * 16, 9, sans, navy),
+  text("SCHULUNG WIMPERNVERLÄNGERUNG", 91, 8.4, sans, brass, 2.1);
+  text("ZERTIFIKAT", 150, 54, serif, ink, 3.8);
+  text("Verliehen an", 183, 11.3, sans, muted);
+  for (const { text: value, baseline } of layout.lines)
+    text(value, baseline, layout.size, nameFace);
+
+  text(
+    "für den erfolgreichen Abschluss der Online-Schulung",
+    290,
+    11.3,
+    sans,
+    muted,
+  );
+  text("Professionelle 1:1 Wimpernverlängerung", 324, 26, serif);
+  text(
+    "Rechtliche Absicherung und Datenschutz   ·   Grundlagen der 1:1-Wimpernverlängerung",
+    353,
+    9.3,
+    sans,
+    muted,
+  );
+  text(
+    "Pflege vor und nach dem Styling   ·   Materialien und Produkte   ·   Wimpernkleber und Remover",
+    369,
+    9.3,
+    sans,
+    muted,
+  );
+  text(
+    "Kundengewinnung   ·   Praktische Visualisierung und Anwendung",
+    385,
+    9.3,
+    sans,
+    muted,
   );
 
+  const sealCaption = "ZERTIFIKAT";
+  text(sealCaption, 489, 5.6, sans, goldLight, 0.81);
   const issuedDate = new Intl.DateTimeFormat("de-DE", {
     dateStyle: "long",
     timeZone: "Europe/Berlin",
   }).format(input.issuedAt);
-  page.drawText(`Ausgestellt am ${issuedDate}`, {
-    x: 70,
-    y: 118,
-    size: 9,
-    font: sans,
-    color: gray,
-  });
-  page.drawText("Lernumfang: ca. 7 Stunden", {
-    x: 70,
-    y: 102,
-    size: 9,
-    font: sans,
-    color: gray,
-  });
-  page.drawText(`Kursversion: ${input.courseVersion}`, {
-    x: 70,
-    y: 86,
-    size: 9,
-    font: sans,
-    color: gray,
-  });
-  page.drawText(`Zertifikatsnummer: ${input.certificateNumber}`, {
-    x: 70,
-    y: 70,
-    size: 9,
-    font: sansBold,
-    color: navy,
-  });
-
-  const qrDataUrl = await QRCode.toDataURL(input.verificationUrl, {
-    margin: 0,
-    width: 240,
+  const qr = QRCode.create(input.verificationUrl, {
     errorCorrectionLevel: "M",
-  });
-  const qrImage = await document.embedPng(
-    new Uint8Array(Buffer.from(qrDataUrl.split(",")[1], "base64")),
-  );
-  page.drawImage(qrImage, { x: width - 145, y: 62, width: 72, height: 72 });
-  page.drawText("Öffentlich prüfen", {
-    x: width - 143,
-    y: 48,
-    size: 8,
-    font: sans,
-    color: gray,
-  });
-
-  // Decorative, deliberately non-official seal; it carries only the product
-  // mark and does not imply state recognition or an external accreditation.
-  page.drawCircle({
-    x: 442,
-    y: 104,
-    size: 29,
-    borderColor: gold,
-    borderWidth: 1,
-  });
-  page.drawCircle({
-    x: 442,
-    y: 104,
-    size: 24,
-    borderColor: gold,
-    borderWidth: 0.5,
-  });
-  const sealMark = "SWV";
-  page.drawText(sealMark, {
-    x: 442 - sansBold.widthOfTextAtSize(sealMark, 10) / 2,
-    y: 104,
-    size: 10,
-    font: sansBold,
-    color: gold,
-  });
-  const sealCaption = "ZERTIFIKAT";
-  page.drawText(sealCaption, {
-    x: 442 - sans.widthOfTextAtSize(sealCaption, 5.5) / 2,
-    y: 94,
-    size: 5.5,
-    font: sans,
-    color: gray,
-  });
-
-  const signaturePath = input.signaturePath;
-  if (signaturePath) {
-    try {
-      const bytes = await readFile(signaturePath);
-      const image = signaturePath.toLowerCase().endsWith(".png")
-        ? await document.embedPng(new Uint8Array(bytes))
-        : await document.embedJpg(new Uint8Array(bytes));
-      page.drawImage(image, { x: 545, y: 102, width: 120, height: 42 });
-    } catch {
-      // A text signatory is still rendered; deployment validation should flag a missing file.
+  }).modules;
+  const unit = 68 / (qr.size + 8);
+  const qrPath = [];
+  for (let row = 0; row < qr.size; row++) {
+    for (let col = 0; col < qr.size; col++) {
+      if (!qr.get(row, col)) continue;
+      const start = col;
+      while (col + 1 < qr.size && qr.get(row, col + 1)) col++;
+      qrPath.push(
+        `M${start + 4} ${row + 4}H${col + 5}V${row + 5}H${start + 4}Z`,
+      );
     }
   }
-  page.drawLine({
-    start: { x: 520, y: 95 },
-    end: { x: 690, y: 95 },
-    thickness: 0.6,
-    color: navy,
+  page.drawRectangle({
+    x: 99,
+    y: height - 506,
+    width: 68,
+    height: 68,
+    color: rgb(1, 1, 1),
   });
-  page.drawText(input.signatoryName, {
-    x: 520,
-    y: 80,
-    size: 9,
-    font: sansBold,
-    color: navy,
+  page.drawSvgPath(qrPath.join(" "), {
+    x: 99,
+    y: height - 438,
+    scale: unit,
+    color: ink,
   });
-  page.drawText(input.issuerName, {
-    x: 520,
-    y: 66,
-    size: 8,
-    font: sans,
-    color: gray,
-  });
+  text("ZERTIFIKATSNUMMER", 450, 7.2, sans, brass, 1.25, 180, 167, true);
+  text(input.certificateNumber, 468, 14, serif, ink, 0.18, 180, 167, true);
+  text(
+    `Ausgestellt am ${issuedDate}`,
+    486,
+    8.6,
+    sans,
+    muted,
+    0,
+    180,
+    167,
+    true,
+  );
+  text(
+    `Ca. 7 Stunden   ·   Kursversion ${input.courseVersion}`,
+    501,
+    8.2,
+    sans,
+    muted,
+    0,
+    180,
+    167,
+    true,
+  );
 
-  let verificationSize = 6;
-  const verificationLabel = `Verifikation: ${input.verificationUrl}`;
-  while (
-    verificationSize > 4 &&
-    sans.widthOfTextAtSize(verificationLabel, verificationSize) > width - 140
-  ) {
-    verificationSize -= 0.25;
+  const signatureX = 636;
+  let signed = false;
+  if (input.signaturePath && !input.specimen) {
+    try {
+      const bytes = await readFile(input.signaturePath);
+      const image = input.signaturePath.toLowerCase().endsWith(".png")
+        ? await document.embedPng(new Uint8Array(bytes))
+        : await document.embedJpg(new Uint8Array(bytes));
+      const size = image.scaleToFit(155, 43);
+      page.drawImage(image, {
+        x: signatureX - size.width / 2,
+        y: height - 457,
+        ...size,
+      });
+      signed = true;
+    } catch {
+      // The configured signatory and issuer remain visible without an image.
+    }
   }
-  centered(verificationLabel, 39, verificationSize, sans, gray);
+  if (input.specimen) text("MUSTER", 453, 18, serif, brass, 2, signatureX);
+  else if (!signed)
+    text("AUSGESTELLT VON", 451, 7.8, sans, brass, 1.3, signatureX);
+  line(signatureX - 100, 465, signatureX + 100, 465, 0.65);
+  text(input.signatoryName, 485, 11, sans, ink, 0, signatureX, 220);
+  text(input.issuerName, 501, 8.5, sans, muted, 0, signatureX, 220);
+
+  const verificationLabel = `Verifikation: ${input.verificationUrl}`;
+  text(verificationLabel, 544, 6.6, sans, muted, 0, center, width - 212);
 
   return document.save();
 }

@@ -5,8 +5,7 @@ import { Logo } from "@/components/ui/logo";
 
 export const metadata: Metadata = {
   title: "Cookie-Einstellungen",
-  description:
-    "Cookie- und Datenschutzeinstellungen für notwendige Funktionen und anonyme Webstatistik.",
+  description: "Verwalte deine Einwilligung für Webstatistik und Google Ads.",
   alternates: { canonical: "/cookie-einstellungen" },
 };
 export default function CookieSettingsPage() {
@@ -18,15 +17,15 @@ export default function CookieSettingsPage() {
         </Container>
       </header>
       <Container className="max-w-3xl py-14 sm:py-20">
-        <p className="text-xs font-extrabold tracking-[0.16em] text-gold uppercase">
+        <p className="text-xs font-extrabold tracking-[0.16em] text-[#806135] uppercase">
           Datenschutz
         </p>
-        <h1 className="mt-4 font-serif text-4xl font-semibold tracking-[-0.035em] text-navy sm:text-5xl">
+        <h1 className="mt-4 hyphens-auto font-serif text-3xl font-semibold tracking-[-0.035em] text-navy sm:text-5xl">
           Cookie-Einstellungen
         </h1>
         <p className="mt-5 leading-7 text-muted">
-          Hier siehst du die eingesetzten Kategorien, kannst deine Einwilligung
-          jederzeit ändern oder anonyme Statistik für die Zukunft widerrufen.
+          Du kannst deine Einwilligung für Statistik und Google Ads hier einzeln
+          ändern oder für die Zukunft widerrufen.
         </p>
         <div className="mt-9">
           <CookieSettings />

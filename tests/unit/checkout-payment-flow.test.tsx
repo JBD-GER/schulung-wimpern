@@ -21,7 +21,7 @@ vi.mock("@/lib/client/analytics", () => ({ trackEvent: vi.fn() }));
 vi.mock("@/lib/client/google-ads", () => ({
   trackGoogleAdsBeginCheckout: googleAds.beginCheckout,
 }));
-vi.mock("@stripe/stripe-js", () => ({
+vi.mock("@stripe/stripe-js/pure", () => ({
   loadStripe: stripeMocks.loadStripe,
 }));
 vi.mock("@stripe/react-stripe-js/checkout", () => ({
@@ -97,6 +97,8 @@ const readySession = {
     discount: 0,
     tax: 2379,
     total: 14900,
+    conversionId: "start_0123456789abcdef0123456789abcdef",
+    conversionValueCents: 12521,
     currency: "EUR",
     taxBehavior: "inclusive",
     automaticTaxEnabled: true,
@@ -122,6 +124,7 @@ const discountedTotals = {
   discount: 2980,
   tax: 1903,
   total: 11920,
+  conversionValueCents: 10017,
 };
 
 const discountedStripeCheckoutSession = {
@@ -337,14 +340,7 @@ describe("Checkout-Zahlungsfluss", () => {
     expect(googleAds.beginCheckout).not.toHaveBeenCalled();
 
     act(() => stripeMocks.paymentElementOnReady?.());
-
-    await waitFor(() =>
-      expect(googleAds.beginCheckout).toHaveBeenCalledWith({
-        sessionId: "cs_test_checkout",
-        value: 149,
-        currency: "EUR",
-      }),
-    );
+    expect(googleAds.beginCheckout).not.toHaveBeenCalled();
 
     const firstOptions = stripeMocks.providerOptions.at(-1);
     expect(firstOptions).toBeDefined();
@@ -394,6 +390,7 @@ describe("Checkout-Zahlungsfluss", () => {
       screen.getByRole("button", { name: /Sichere Zahlung öffnen/ }),
     );
     await screen.findByText("Stripe-Zahlungsformular");
+    act(() => stripeMocks.paymentElementOnReady?.());
     await user.type(
       screen.getByRole("textbox", { name: "Rabattcode" }),
       " ZURUECK20 ",
@@ -415,6 +412,8 @@ describe("Checkout-Zahlungsfluss", () => {
     expect(screen.getByText("-29,80 €")).toBeVisible();
     expect(screen.getByText("19,03 €")).toBeVisible();
     expect(screen.getAllByText("119,20 €").length).toBeGreaterThanOrEqual(1);
+    act(() => stripeMocks.paymentElementOnReady?.());
+    expect(googleAds.beginCheckout).not.toHaveBeenCalled();
 
     await user.click(
       screen.getByRole("button", { name: "Zahlungspflichtig bestellen" }),
@@ -423,6 +422,11 @@ describe("Checkout-Zahlungsfluss", () => {
     await waitFor(() => expect(stripeMocks.confirm).toHaveBeenCalledOnce());
     expect(stripeMocks.updateBillingAddress).toHaveBeenCalledOnce();
     expect(stripeMocks.validateElements).toHaveBeenCalledOnce();
+    expect(googleAds.beginCheckout).toHaveBeenCalledExactlyOnceWith({
+      conversionId: readySession.totals.conversionId,
+      value: 100.17,
+      currency: "EUR",
+    });
   });
 
   it("zeigt einen ungültigen Stripe-Code im geöffneten Zahlungsbereich an und erlaubt die Korrektur", async () => {
@@ -451,10 +455,7 @@ describe("Checkout-Zahlungsfluss", () => {
           { status: 201 },
         );
       }
-      return Response.json(
-        readySession,
-        { status: 201 },
-      );
+      return Response.json(readySession, { status: 201 });
     });
 
     renderFlow();
@@ -518,7 +519,15 @@ describe("Checkout-Zahlungsfluss", () => {
     ).toBeLessThan(stripeMocks.validateElements.mock.invocationCallOrder[0]);
     expect(
       stripeMocks.validateElements.mock.invocationCallOrder[0],
-    ).toBeLessThan(stripeMocks.confirm.mock.invocationCallOrder[0]);
+    ).toBeLessThan(googleAds.beginCheckout.mock.invocationCallOrder[0]);
+    expect(googleAds.beginCheckout.mock.invocationCallOrder[0]).toBeLessThan(
+      stripeMocks.confirm.mock.invocationCallOrder[0],
+    );
+    expect(googleAds.beginCheckout).toHaveBeenCalledExactlyOnceWith({
+      conversionId: readySession.totals.conversionId,
+      value: 125.21,
+      currency: "EUR",
+    });
     expect(stripeMocks.confirm.mock.calls[0]?.[0]).not.toHaveProperty(
       "billingAddress",
     );
@@ -527,10 +536,11 @@ describe("Checkout-Zahlungsfluss", () => {
     );
   });
 
-  it("versucht den geöffneten Bezahlvorgang nach späterer Einwilligung erneut", async () => {
+  it("löst auch bei späterer Einwilligung erst beim Bezahlversuch aus und wartet nie auf Ads", async () => {
     const user = userEvent.setup();
     mockReadySessionBackend();
-    googleAds.beginCheckout.mockResolvedValue(false);
+    googleAds.beginCheckout.mockReturnValue(new Promise(() => {}));
+    stripeMocks.confirm.mockResolvedValue({ type: "success", session: {} });
     renderFlow();
     await reachPaymentStep(user);
     for (const checkbox of screen.getAllByRole("checkbox")) {
@@ -542,16 +552,43 @@ describe("Checkout-Zahlungsfluss", () => {
     await screen.findByText("Stripe-Zahlungsformular");
     expect(googleAds.beginCheckout).not.toHaveBeenCalled();
     act(() => stripeMocks.paymentElementOnReady?.());
-    await waitFor(() =>
-      expect(googleAds.beginCheckout).toHaveBeenCalledTimes(1),
-    );
-
     window.dispatchEvent(new CustomEvent(CONSENT_UPDATED_EVENT));
-
-    await waitFor(() =>
-      expect(googleAds.beginCheckout).toHaveBeenCalledTimes(2),
+    expect(googleAds.beginCheckout).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: "Zahlungspflichtig bestellen" }),
     );
+    await waitFor(() => expect(stripeMocks.confirm).toHaveBeenCalledOnce());
+    expect(googleAds.beginCheckout).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    { conversionValueCents: null },
+    { conversionId: "cs_live_forbidden" },
+  ])(
+    "bestätigt die Zahlung ohne Ads, wenn die Messdaten unvollständig sind (%o)",
+    async (fields) => {
+      const user = userEvent.setup();
+      mockReadySessionBackend(undefined, {
+        ...readySession,
+        totals: { ...readySession.totals, ...fields },
+      });
+      stripeMocks.confirm.mockResolvedValue({ type: "success", session: {} });
+      renderFlow();
+      await reachPaymentStep(user);
+      for (const checkbox of screen.getAllByRole("checkbox"))
+        await user.click(checkbox);
+      await user.click(
+        screen.getByRole("button", { name: /Sichere Zahlung öffnen/ }),
+      );
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Zahlungspflichtig bestellen",
+        }),
+      );
+      expect(stripeMocks.confirm).toHaveBeenCalledOnce();
+      expect(googleAds.beginCheckout).not.toHaveBeenCalled();
+    },
+  );
 
   it("bietet eine sichere Wiederaufnahme an, wenn Stripe die Zahlungsmethoden nicht laden kann", async () => {
     const user = userEvent.setup();
@@ -717,6 +754,7 @@ describe("Checkout-Zahlungsfluss", () => {
     ).toBeVisible();
     expect(stripeMocks.validateElements).not.toHaveBeenCalled();
     expect(stripeMocks.confirm).not.toHaveBeenCalled();
+    expect(googleAds.beginCheckout).not.toHaveBeenCalled();
   });
 
   it("bestätigt nicht, solange Stripe die Session nicht freigegeben hat", async () => {
@@ -746,6 +784,7 @@ describe("Checkout-Zahlungsfluss", () => {
     expect(stripeMocks.validateElements).toHaveBeenCalledOnce();
     expect(stripeMocks.confirm).not.toHaveBeenCalled();
     expect(confirmButton).toBeEnabled();
+    expect(googleAds.beginCheckout).not.toHaveBeenCalled();
   });
 
   it("bestätigt bei ungültigen Stripe-Elementen keine Zahlung", async () => {
@@ -777,6 +816,7 @@ describe("Checkout-Zahlungsfluss", () => {
       await screen.findByText("Bitte vervollständige deine Kartendaten."),
     ).toBeVisible();
     expect(stripeMocks.confirm).not.toHaveBeenCalled();
+    expect(googleAds.beginCheckout).not.toHaveBeenCalled();
   });
 
   it.each([
