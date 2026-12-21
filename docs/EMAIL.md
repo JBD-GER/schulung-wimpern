@@ -22,6 +22,17 @@ Prüfsumme atomar am Checkout-Intent gespeichert. Jeder automatische oder
 manuelle Retry versendet exakt diese gespeicherten Bytes und prüft vorher die
 Prüfsumme.
 
+Bei bezahlten Stripe-Livebestellungen geht die Buchungsbestätigung
+(`enrollment_activated`) mit demselben Vertragsanhang als Blindkopie an
+`info@schulung-wimpernverlaengerung.de`. Der Server prüft vor jedem Versand
+den aktuellen Zahlungsstatus und die Bestellung des Teilnehmers. Ist das
+Info-Postfach selbst der Empfänger, entfällt die zusätzliche Kopie.
+Testzahlungen und andere Vorlagen erhalten keine BCC. Der Versand läuft
+über denselben Resend-Aufruf und denselben Schlüssel pro Bestellung, auch
+bei einem erneuten Versuch über Cron oder Admin. Der Status `sent` bestätigt
+die Annahme durch den Anbieter. Die Zustellung an einzelne Postfächer muss
+beim Anbieter oder im jeweiligen Posteingang geprüft werden.
+
 Für vor Deaktivierung der öffentlichen Funktion gespeicherte Erklärungen bleibt
 ausschließlich der historische Retry-Pfad erhalten. Er verwendet den
 unveränderlichen Datenbanknachweis und denselben Event Key; ein Retry erzeugt

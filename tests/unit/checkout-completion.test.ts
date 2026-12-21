@@ -105,7 +105,7 @@ describe("vollständiger Checkout-Vertrag", () => {
       "utf8",
     );
     const statusRoute = readFileSync(
-      resolve(process.cwd(), "src/app/api/checkout/status/route.ts"),
+      resolve(process.cwd(), "src/lib/server/checkout-order-status.ts"),
       "utf8",
     );
 

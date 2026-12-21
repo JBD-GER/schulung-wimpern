@@ -10,11 +10,13 @@ const state = vi.hoisted(() => ({
   clearCookie: vi.fn(),
   consumeBootstrap: vi.fn(),
   order: {} as Record<string, unknown>,
+  courseAccess: null as string | null,
 }));
 
 function queryBuilder<T>(result: T) {
   const builder: Record<string, unknown> = {};
-  for (const method of ["eq", "in"]) builder[method] = () => builder;
+  for (const method of ["eq", "in", "order", "limit"])
+    builder[method] = () => builder;
   builder.single = async () => result;
   builder.maybeSingle = async () => result;
   return builder;
@@ -22,6 +24,21 @@ function queryBuilder<T>(result: T) {
 
 const admin = vi.hoisted(() => ({
   from: vi.fn((table: string) => {
+    if (table === "enrollments") {
+      const row = { data: null as { status: string } | null, error: null };
+      const builder = queryBuilder(row);
+      const filter = (column: string, value: string | string[]) => {
+        if (column === "status" && state.courseAccess) {
+          const statuses = Array.isArray(value) ? value : [value];
+          if (statuses.includes(state.courseAccess))
+            row.data = { status: state.courseAccess };
+        }
+        return builder;
+      };
+      builder.eq = filter;
+      builder.in = filter;
+      return { select: () => builder };
+    }
     if (table !== "orders") {
       throw new Error(`Unexpected table in paid fallback test: ${table}`);
     }
@@ -29,6 +46,13 @@ const admin = vi.hoisted(() => ({
       select: vi.fn(() =>
         queryBuilder({
           data: {
+            id: orderId,
+            user_id: userId,
+            course_id: "course",
+            payment_status: "paid",
+            enrollments: [
+              { user_id: userId, status: "active", access_type: "purchase" },
+            ],
             amount_total: 14900,
             currency: "eur",
             tax_amount: 2379,
@@ -108,6 +132,7 @@ describe("bezahlter Checkout ohne rechtzeitigen Webhook", () => {
   beforeEach(() => {
     state.intents = [];
     state.order = {};
+    state.courseAccess = null;
     state.requireIntent.mockReset().mockImplementation(async () => {
       const next = state.intents.shift();
       if (!next) throw new Error("No checkout intent state queued.");
@@ -141,6 +166,7 @@ describe("bezahlter Checkout ohne rechtzeitigen Webhook", () => {
     expect(state.clearCookie).toHaveBeenCalledOnce();
     expect(body).toMatchObject({
       status: "active",
+      duplicatePayment: false,
       redirectUrl: "/dashboard",
       order: {
         transactionId: orderId,
@@ -188,11 +214,42 @@ describe("bezahlter Checkout ohne rechtzeitigen Webhook", () => {
       },
     });
     state.order.enrollments = [];
+    state.courseAccess = "completed";
     const duplicate = await POST(request(liveSession));
     expect(await duplicate.json()).toMatchObject({
+      status: "active",
+      duplicatePayment: true,
+      message: expect.stringContaining("Doppelzahlung"),
       order: { conversionValueCents: null },
     });
   });
+
+  it.each([
+    { linked: "revoked", course: "active", expected: "revoked" },
+    { linked: null, course: "revoked", expected: "revoked" },
+    { linked: null, course: null, expected: "pending" },
+  ])(
+    "meldet für Bestellzugang $linked und Kurszugang $course den Status $expected",
+    async ({ linked, course, expected }) => {
+      state.intents.push(provisionedIntent, {
+        ...provisionedIntent,
+        expires_at: "2020-01-01T00:00:00Z",
+      });
+      state.order.enrollments = linked
+        ? [{ user_id: userId, status: linked, access_type: "purchase" }]
+        : [];
+      state.courseAccess = course;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await POST(request());
+        expect(response.status).toBe(200);
+        const body = await response.json();
+        expect(body.status).toBe(expected);
+        expect(body).not.toHaveProperty("order");
+        expect(body).not.toHaveProperty("redirectUrl");
+      }
+      expect(state.consumeBootstrap).toHaveBeenCalledOnce();
+    },
+  );
 
   it("wartet idempotent, wenn der Webhook bereits den Provisionierungs-Lease hält", async () => {
     state.intents.push(openIntent, {

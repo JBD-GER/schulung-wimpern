@@ -7,6 +7,10 @@ import { Resend } from "resend";
 import { getSiteUrl, optionalEnv, requireEnv } from "@/lib/env";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
+// A copy includes the contract attachment. Keep its destination independent
+// of the customer's input and of changes to the public support address.
+const CHECKOUT_BCC = "info@schulung-wimpernverlaengerung.de";
+
 const escapeHtml = (value: string) =>
   value.replace(/[&<>'"]/g, (character) => {
     const entities: Record<string, string> = {
@@ -40,6 +44,7 @@ function button(label: string, url: string): string {
 interface TransactionalEmail {
   userId?: string;
   to: string;
+  bcc?: string;
   template: string;
   eventKey: string;
   subject: string;
@@ -73,6 +78,7 @@ export async function sendTransactionalEmail(
         from: requireEnv("EMAIL_FROM"),
         replyTo: optionalEnv("SUPPORT_EMAIL"),
         to: email.to,
+        ...(email.bcc ? { bcc: email.bcc } : {}),
         subject: email.subject,
         html: email.html,
         text: email.text,
@@ -193,9 +199,24 @@ export async function sendEnrollmentActivatedEmail(input: {
         currency: input.contractConfirmation.currency.toUpperCase(),
       }).format(input.contractConfirmation.amountTotal / 100)
     : null;
+  // A replayed paid event can arrive after a refund. Check the current
+  // order for both the original send and every retry.
+  const { data: order, error } = await getSupabaseAdmin()
+    .from("orders")
+    .select("stripe_checkout_session_id")
+    .eq("id", input.orderId)
+    .eq("user_id", input.userId)
+    .eq("payment_status", "paid")
+    .eq("payment_source", "stripe")
+    .maybeSingle();
+  if (error || !order) return false;
+  const copyBooking =
+    /^cs_live_[a-zA-Z0-9_]+$/.test(order.stripe_checkout_session_id ?? "") &&
+    input.email.trim().toLowerCase() !== CHECKOUT_BCC;
   return sendTransactionalEmail({
     userId: input.userId,
     to: input.email,
+    bcc: copyBooking ? CHECKOUT_BCC : undefined,
     template: "enrollment_activated",
     eventKey: `enrollment-activated:${input.orderId}`,
     subject: "Dein Schulungsplatz ist aktiviert",

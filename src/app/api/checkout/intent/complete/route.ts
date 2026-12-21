@@ -4,11 +4,11 @@ import { z } from "zod";
 
 import { getCurrentUser } from "@/lib/server/auth";
 import { observeAuthSession } from "@/lib/server/auth-sessions";
-import { paidConversionValueCents } from "@/lib/server/checkout-conversion";
 import {
   clearCheckoutIntentCookie,
   requireCheckoutIntent,
 } from "@/lib/server/checkout-intent";
+import { checkoutOrderStatus } from "@/lib/server/checkout-order-status";
 import {
   HttpError,
   assertSameOrigin,
@@ -19,7 +19,6 @@ import {
 import { enforceRateLimit } from "@/lib/server/rate-limit";
 import { reconcileStripeCheckoutSession } from "@/lib/server/stripe-webhook";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { COURSE } from "@/data/course";
 import { createClient } from "@/lib/supabase/server";
 
 const inputSchema = z.object({
@@ -29,47 +28,6 @@ const inputSchema = z.object({
     .regex(/^cs_(?:test_|live_)?[A-Za-z0-9_]+$/)
     .max(255),
 });
-
-async function orderConfirmation(
-  orderId: string,
-  userId: string,
-  sessionId: string,
-) {
-  const { data, error } = await getSupabaseAdmin()
-    .from("orders")
-    .select(
-      "id,user_id,amount_total,currency,tax_amount,billing_snapshot,payment_status,payment_source,paid_at,refunded_at,stripe_checkout_session_id,stripe_payment_intent_id,enrollments!enrollments_order_id_fkey(user_id,status,access_type)",
-    )
-    .eq("id", orderId)
-    .eq("user_id", userId)
-    .eq("stripe_checkout_session_id", sessionId)
-    .eq("payment_status", "paid")
-    .single();
-  if (error || !data || data.amount_total === null || !data.currency) {
-    throw new HttpError(
-      503,
-      "Die bezahlte Bestellung kann noch nicht geladen werden.",
-    );
-  }
-  const snapshot =
-    typeof data.billing_snapshot === "object" && data.billing_snapshot !== null
-      ? (data.billing_snapshot as Record<string, unknown>)
-      : {};
-  return {
-    transactionId: orderId,
-    productName:
-      typeof snapshot.productName === "string" && snapshot.productName.trim()
-        ? snapshot.productName
-        : COURSE.productName,
-    amountTotal: data.amount_total,
-    currency: data.currency,
-    taxAmount: data.tax_amount,
-    conversionValueCents: await paidConversionValueCents(
-      data,
-      data.enrollments?.length === 1 ? data.enrollments[0] : null,
-    ),
-  };
-}
 
 export async function POST(request: Request) {
   try {
@@ -174,21 +132,11 @@ export async function POST(request: Request) {
     if (new Date(intent.expires_at).getTime() <= Date.now()) {
       await clearCheckoutIntentCookie();
       if (currentUser?.id === intent.auth_user_id) {
-        const order = await orderConfirmation(
-          intent.provisioned_order_id,
-          currentUser.id,
-          input.sessionId,
-        );
-        return Response.json(
-          {
-            status: "active",
-            redirectUrl: "/dashboard",
-            message:
-              "Deine Zahlung ist bestätigt und dein Schulungszugang ist aktiv.",
-            order,
-          },
-          { headers: noStoreHeaders() },
-        );
+        return await checkoutOrderStatus({
+          userId: currentUser.id,
+          orderId: intent.provisioned_order_id,
+          sessionId: input.sessionId,
+        });
       }
       throw new HttpError(
         401,
@@ -314,22 +262,13 @@ export async function POST(request: Request) {
         "Die Teilnehmer-Sitzung konnte nicht abschließend bestätigt werden.",
       );
     }
-    const order = await orderConfirmation(
-      intent.provisioned_order_id,
-      currentUser.id,
-      input.sessionId,
-    );
+    const response = await checkoutOrderStatus({
+      userId: currentUser.id,
+      orderId: intent.provisioned_order_id,
+      sessionId: input.sessionId,
+    });
     await clearCheckoutIntentCookie();
-    return Response.json(
-      {
-        status: "active",
-        redirectUrl: "/dashboard",
-        message:
-          "Deine Zahlung ist bestätigt. Dein Konto und dein Schulungszugang sind aktiviert.",
-        order,
-      },
-      { headers: noStoreHeaders() },
-    );
+    return response;
   } catch (error) {
     return jsonError(error);
   }

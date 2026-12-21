@@ -140,11 +140,24 @@ function query(data: unknown) {
     in() {
       return this;
     },
+    order() {
+      return this;
+    },
+    limit() {
+      return this;
+    },
     maybeSingle: async () => ({ data, error: null }),
   };
 }
-async function status(...rows: unknown[]) {
-  for (const row of rows) mocks.from.mockReturnValueOnce(query(row));
+async function status(
+  order: object,
+  linked: unknown,
+  ...courseAccess: unknown[]
+) {
+  mocks.from.mockReturnValueOnce(
+    query({ ...order, enrollments: linked ? [linked] : [] }),
+  );
+  for (const row of courseAccess) mocks.from.mockReturnValueOnce(query(row));
   const response = await GET(
     new Request(
       "http://localhost:3000/api/checkout/status?session_id=cs_live_confirmed",
@@ -168,6 +181,17 @@ describe("Authenticated fallback", () => {
       status: "active",
       duplicatePayment: true,
       order: { conversionValueCents: null },
+    });
+  });
+  it("does not report missing or revoked access as active", async () => {
+    const revoked = { ...enrollment, status: "revoked" };
+    expect(await status(order, revoked)).toMatchObject({ status: "revoked" });
+    expect(await status(order, null, null, revoked)).toMatchObject({
+      status: "revoked",
+    });
+    expect(await status(order, null, null, null)).toMatchObject({
+      status: "pending",
+      message: expect.stringContaining("keine weitere Zahlung"),
     });
   });
   it("does not mistake an existing enrollment for a confirmed payment", async () => {
