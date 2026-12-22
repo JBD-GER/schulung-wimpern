@@ -508,7 +508,7 @@ describe("Google Ads Conversion-Tracking", () => {
       "update",
       {
         ad_storage: "granted",
-        ad_user_data: "granted",
+        ad_user_data: "denied",
         ad_personalization: "denied",
         analytics_storage: "denied",
       },

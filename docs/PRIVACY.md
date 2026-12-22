@@ -15,7 +15,12 @@ Google-Ads-Erfolgsmessung. Beide optionalen Dienste sind einzeln wählbar.
   Stripe-Session, das einsatzbereite Formular und Ladefehler getrennt prüfen.
   Eingegangene Kursanfragen separat zählen.
 - Nur mit `marketing` und auf der konfigurierten Produktionsdomain lädt das
-  direkte Google-Tag im einfachen Einwilligungsmodus. Die acht zusätzlichen
+  direkte Google-Tag im einfachen Einwilligungsmodus. Dabei wird nur
+  `ad_storage` freigegeben. `ad_user_data`, `ad_personalization` und
+  `analytics_storage` bleiben verweigert. Auch das echte Tag mit blockiertem
+  Versand testen. Bei Formularen dürfen weder Anfragen an `form-data`
+  noch Hashwerte von Eingaben in den Conversion-Anfragen erscheinen.
+  Die acht zusätzlichen
   Aktionen übermitteln je ein festes Ziel ohne Geldbetrag, Währung oder
   Transaktions-ID. Zahlungsstart und bestätigter Kauf bleiben getrennt und
   enthalten den geprüften Nettobetrag nach Rabatt, die Währung und jeweils

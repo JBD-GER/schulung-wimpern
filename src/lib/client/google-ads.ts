@@ -75,7 +75,9 @@ const deniedConsent = {
 
 const conversionConsent = {
   ad_storage: "granted",
-  ad_user_data: "granted",
+  // The opt-in covers conversion measurement only. Granting ad_user_data
+  // also lets the remote tag detect and hash email addresses in forms.
+  ad_user_data: "denied",
   // Conversion measurement does not require remarketing or personalized ads.
   ad_personalization: "denied",
   // The separate statistics switch only controls Vercel Web Analytics.
