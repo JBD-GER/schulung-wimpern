@@ -15,7 +15,9 @@ export const GOOGLE_ADS_BEGIN_CHECKOUT_DESTINATION = `${GOOGLE_ADS_TAG_ID}/${GOO
 export const GOOGLE_ADS_PURCHASE_DESTINATION = `${GOOGLE_ADS_TAG_ID}/${GOOGLE_ADS_PURCHASE_LABEL}`;
 
 const GOOGLE_ADS_SCRIPT_ID = "swv-google-ads-tag";
-const GOOGLE_ADS_SCRIPT_URL = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(GOOGLE_ADS_TAG_ID)}`;
+// Explicitly name the same default queue so browsers request the new tag
+// configuration instead of reusing the cached one with automatic form capture.
+const GOOGLE_ADS_SCRIPT_URL = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(GOOGLE_ADS_TAG_ID)}&l=dataLayer`;
 const GOOGLE_ADS_SCRIPT_LOAD_TIMEOUT_MILLISECONDS = 8_000;
 const GOOGLE_ADS_EVENT_TIMEOUT_MILLISECONDS = 2_000;
 const GOOGLE_ADS_EVENT_ACK_TIMEOUT_MILLISECONDS =
@@ -75,9 +77,9 @@ const deniedConsent = {
 
 const conversionConsent = {
   ad_storage: "granted",
-  // The opt-in covers conversion measurement only. Granting ad_user_data
-  // also lets the remote tag detect and hash email addresses in forms.
-  ad_user_data: "denied",
+  // Required for click attribution. Automatic form interactions and user-
+  // provided data must remain disabled in the linked Google tag (docs/PRIVACY).
+  ad_user_data: "granted",
   // Conversion measurement does not require remarketing or personalized ads.
   ad_personalization: "denied",
   // The separate statistics switch only controls Vercel Web Analytics.

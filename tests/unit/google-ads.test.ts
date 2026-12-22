@@ -491,7 +491,7 @@ describe("Google Ads Conversion-Tracking", () => {
       "[object Arguments]",
     );
     expect(script?.src).toBe(
-      `https://www.googletagmanager.com/gtag/js?id=${GOOGLE_ADS_TAG_ID}`,
+      `https://www.googletagmanager.com/gtag/js?id=${GOOGLE_ADS_TAG_ID}&l=dataLayer`,
     );
     expect(commands()[0]).toEqual([
       "consent",
@@ -508,7 +508,7 @@ describe("Google Ads Conversion-Tracking", () => {
       "update",
       {
         ad_storage: "granted",
-        ad_user_data: "denied",
+        ad_user_data: "granted",
         ad_personalization: "denied",
         analytics_storage: "denied",
       },

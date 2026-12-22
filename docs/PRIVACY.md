@@ -15,13 +15,10 @@ Google-Ads-Erfolgsmessung. Beide optionalen Dienste sind einzeln wählbar.
   Stripe-Session, das einsatzbereite Formular und Ladefehler getrennt prüfen.
   Eingegangene Kursanfragen separat zählen.
 - Nur mit `marketing` und auf der konfigurierten Produktionsdomain lädt das
-  direkte Google-Tag im einfachen Einwilligungsmodus. Dabei wird nur
-  `ad_storage` freigegeben. `ad_user_data`, `ad_personalization` und
-  `analytics_storage` bleiben verweigert. Auch das echte Tag mit blockiertem
-  Versand testen. Bei Formularen dürfen weder Anfragen an `form-data`
-  noch Hashwerte von Eingaben in den Conversion-Anfragen erscheinen.
-  Die acht zusätzlichen
-  Aktionen übermitteln je ein festes Ziel ohne Geldbetrag, Währung oder
+  direkte Google-Tag im einfachen Einwilligungsmodus. Erst dann werden
+  `ad_storage` und `ad_user_data` für die Conversion-Messung freigegeben.
+  `ad_personalization` und `analytics_storage` bleiben verweigert.
+  Die acht zusätzlichen Aktionen übermitteln je ein festes Ziel ohne Geldbetrag, Währung oder
   Transaktions-ID. Zahlungsstart und bestätigter Kauf bleiben getrennt und
   enthalten den geprüften Nettobetrag nach Rabatt, die Währung und jeweils
   eine eigene pseudonyme Kennung. Keine Verknüpfung mit Vercel-Kennungen.
@@ -30,6 +27,17 @@ Google-Ads-Erfolgsmessung. Beide optionalen Dienste sind einzeln wählbar.
   Betrugspräventionsspeicherungen sind keine Marketingfreigabe.
 
 ## Abnahme der zusätzlichen Messpunkte
+
+Im direkten Google-Tag `AW-17687107752` müssen „Funktionen für von Nutzern
+bereitgestellte Daten zulassen“ und unter „Automatische Ereignisermittlung
+verwalten“ die „Interaktionen mit Formular“ ausgeschaltet bleiben. Beide
+Einstellungen wurden am 22.12.2026 in Version 2 veröffentlicht. Auch bei
+unverändertem Website-Code kann eine Änderung im Google-Tag die übermittelten
+Daten verändern. Nach Änderungen das echte Skript mit blockiertem Versand
+und synthetischen Testdaten prüfen. Bei Formularen dürfen weder zusätzliche
+Anfragen an `form-data` noch Hashwerte von Eingaben in den Conversion-Anfragen
+erscheinen. Bei Abweichungen die Freigabe von `ad_user_data` aussetzen und
+die Konfiguration vor erneuter Aktivierung nachprüfen.
 
 1. Cookiebanner, Cookie-Einstellungen und Datenschutzhinweise gemeinsam
    prüfen. Im isolierten Test Google und Vercel abfangen und ausschließlich
