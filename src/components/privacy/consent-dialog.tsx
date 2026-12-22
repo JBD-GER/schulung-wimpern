@@ -88,10 +88,12 @@ export function ConsentDialog({
                 Deine Privatsphäre
               </Dialog.Title>
               <Dialog.Description className="mt-3 text-sm leading-[1.65] text-[#495463]">
-                Notwendige Cookies sichern deine Anmeldung und Buchung. Nur mit
-                deiner Zustimmung messen wir die Nutzung der Website mit Vercel
-                und den Erfolg unserer Anzeigen mit Google Ads. Du kannst
-                jederzeit widerrufen.
+                Notwendige Cookies sichern Anmeldung und Buchung. Du
+                entscheidest getrennt, ob wir mit Vercel die Nutzung der Website
+                auswerten und mit Google Ads den Erfolg unserer Anzeigen messen
+                dürfen. Dabei geht es auch um Probelektionen, Buchungen und
+                Kursanfragen. Du kannst beide Einwilligungen jederzeit
+                widerrufen.
               </Dialog.Description>
 
               <button
@@ -123,8 +125,10 @@ export function ConsentDialog({
                 <label>
                   <span>Anonyme Statistik</span>
                   <span className={styles.hint} id="analytics-hint">
-                    Vercel Web Analytics erfasst öffentliche Seitenaufrufe und
-                    Schritte bei der Buchung.
+                    Vercel Web Analytics zählt öffentliche Seitenaufrufe,
+                    Schritte von der Probe bis zum Kauf, Ladefehler beim
+                    Bezahlen und eingegangene Kursanfragen. Die Statistik
+                    enthält keine Formulareingaben.
                   </span>
                   <input
                     type="checkbox"
@@ -138,8 +142,10 @@ export function ConsentDialog({
                 <label>
                   <span>Google Ads</span>
                   <span className={styles.hint} id="marketing-hint">
-                    Beim Zahlungsstart und beim bestätigten Kauf erhält Google
-                    jeweils den Nettobetrag nach Rabatt, die Währung und eine
+                    Google kann abgeschlossene Proben, den Wechsel zum Angebot,
+                    Buchungsschritte und Kursanfragen einem Anzeigenklick
+                    zuordnen. Nur bei Zahlungsstart und bestätigtem Kauf melden
+                    wir auch Nettobetrag nach Rabatt, Währung und eine
                     pseudonyme Kennung. Personalisierte Werbung bleibt aus.
                   </span>
                   <input

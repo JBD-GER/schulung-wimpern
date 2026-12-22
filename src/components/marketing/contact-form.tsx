@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { CheckCircle2, LoaderCircle, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { funnelStep } from "@/lib/client/funnel";
 
 type SubmissionState =
   | { kind: "idle"; message: "" }
@@ -51,6 +52,16 @@ export function ContactForm() {
         );
       }
 
+      // The honeypot also reports success, but only stored messages get 201.
+      if (
+        response.status === 201 &&
+        result.ok === true &&
+        data.get("topic") === "course" &&
+        form.isConnected &&
+        window.location.pathname === "/kontakt"
+      ) {
+        funnelStep("swv_course_inquiry");
+      }
       form.reset();
       setState({
         kind: "success",

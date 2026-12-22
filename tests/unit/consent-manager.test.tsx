@@ -15,7 +15,11 @@ const googleAds = vi.hoisted(() => ({
 vi.mock("@vercel/analytics/react", () => ({
   Analytics: () => <div data-testid="vercel-analytics" />,
 }));
-vi.mock("@/lib/client/analytics", () => ({ trackEvent: vi.fn() }));
+vi.mock("@/lib/client/analytics", () => ({
+  trackEvent: vi.fn(),
+  analyticsEntry: vi.fn(),
+  resetAnalyticsVisit: vi.fn(),
+}));
 vi.mock("@/lib/client/google-ads", () => ({
   retryPendingGoogleAdsConversions: googleAds.retryConversions,
   syncGoogleAdsConsent: googleAds.syncConsent,

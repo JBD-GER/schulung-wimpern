@@ -207,6 +207,7 @@ export function BookingSection({
             <PriceDisplay product={product} inverse />
             <ButtonLink
               href="/checkout"
+              data-funnel-checkout="price"
               variant="gold"
               size="lg"
               className="mt-6 w-full rounded-full bg-[#eed3a9] hover:bg-[#fae4bf]"

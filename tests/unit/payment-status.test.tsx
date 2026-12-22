@@ -1,31 +1,160 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
+const navigation = vi.hoisted(() => ({
+  replace: vi.fn(),
+  query: "session_id=cs_test_confirmed",
+}));
 const googleAds = vi.hoisted(() => ({ purchase: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => navigation,
-  useSearchParams: () => new URLSearchParams("session_id=cs_test_confirmed"),
+  useSearchParams: () => new URLSearchParams(navigation.query),
 }));
 vi.mock("@/lib/client/google-ads", () => ({
   trackGoogleAdsPurchase: googleAds.purchase,
 }));
 
 import { PaymentStatus } from "@/components/checkout/payment-status";
-import { CONSENT_UPDATED_EVENT } from "@/lib/privacy-consent";
+import {
+  CONSENT_COOKIE,
+  CONSENT_UPDATED_EVENT,
+  cookieConsentVersion,
+  serializePrivacyConsent,
+} from "@/lib/privacy-consent";
 
 describe("Zahlungserfolg", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     navigation.replace.mockReset();
+    navigation.query = "session_id=cs_test_confirmed";
     googleAds.purchase.mockReset().mockResolvedValue(true);
   });
 
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     vi.useRealTimers();
+  });
+
+  it("misst nach verspäteter Bestätigung und Reload genau einmal je Bestellung", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", location.origin);
+    const cookie = serializePrivacyConsent({
+      version: cookieConsentVersion(),
+      necessary: true,
+      analytics: false,
+      marketing: true,
+      updatedAt: new Date().toISOString(),
+    });
+    document.cookie = `${CONSENT_COOKIE}=${encodeURIComponent(cookie)}; Path=/`;
+    // Keep this test local even if the test DOM supports external scripts.
+    const tag = document.createElement("script");
+    tag.id = "swv-google-ads-tag";
+    tag.dataset.loaded = "true";
+    document.head.append(tag);
+    const conversions: unknown[] = [];
+    vi.stubGlobal(
+      "gtag",
+      (type: string, name: string, data: { event_callback(): void }) => {
+        if (type !== "event" || name !== "conversion") return;
+        conversions.push(data);
+        data.event_callback();
+      },
+    );
+    const first = "50000000-0000-4000-8000-000000000007";
+    const second = "50000000-0000-4000-8000-000000000008";
+    const confirmed = (transactionId: string) =>
+      Response.json({
+        status: "active",
+        order: {
+          transactionId,
+          productName: "Online-Schulung Wimpernverlängerung",
+          amountTotal: 14900,
+          conversionValueCents: 12521,
+          currency: "eur",
+          taxAmount: 2379,
+        },
+      });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ status: "pending" }))
+        .mockResolvedValueOnce(confirmed(first))
+        .mockResolvedValueOnce(confirmed(first))
+        .mockResolvedValueOnce(confirmed(second)),
+    );
+    try {
+      for (let visit = 0; visit < 3; visit++) {
+        vi.resetModules();
+        const ads = await vi.importActual<
+          typeof import("@/lib/client/google-ads")
+        >("@/lib/client/google-ads");
+        googleAds.purchase.mockImplementation(ads.trackGoogleAdsPurchase);
+        const page = render(<PaymentStatus />);
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        if (visit === 0) {
+          expect(conversions).toHaveLength(0);
+          await act(async () => vi.advanceTimersByTimeAsync(2200));
+        }
+        await act(async () => vi.advanceTimersByTimeAsync(5000));
+        expect(navigation.replace).toHaveBeenLastCalledWith("/dashboard");
+        page.unmount();
+      }
+      expect(conversions).toEqual(
+        [first, second].map((id) =>
+          expect.objectContaining({
+            send_to: "AW-17687107752/CYkbCMihnM8dEKix7_FB",
+            transaction_id: id,
+            value: 125.21,
+            currency: "EUR",
+          }),
+        ),
+      );
+    } finally {
+      document.cookie = `${CONSENT_COOKIE}=; Max-Age=0; Path=/`;
+      tag.remove();
+      localStorage.clear();
+      sessionStorage.clear();
+    }
+  });
+
+  it("sendet beim manuellen Aufruf ohne Zahlungsreferenz keinen Kauf", async () => {
+    navigation.query = "";
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    render(<PaymentStatus />);
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(googleAds.purchase).not.toHaveBeenCalled();
+  });
+
+  it("holt ohne offene Erfolgsseite keine später eingetroffene Bestätigung ab", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ status: "pending" }));
+    vi.stubGlobal("fetch", fetch);
+    const view = render(<PaymentStatus />);
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    view.unmount();
+    await act(async () => vi.advanceTimersByTimeAsync(300_000));
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(googleAds.purchase).not.toHaveBeenCalled();
+  });
+
+  it("beendet die Statusabfrage nach fünf Minuten ohne Kaufmeldung", async () => {
+    const fetch = vi.fn(async () => Response.json({ status: "pending" }));
+    vi.stubGlobal("fetch", fetch);
+    render(<PaymentStatus />);
+    await act(async () => vi.advanceTimersByTimeAsync(300_000));
+    expect(
+      screen.getByRole("heading", { name: "Bestätigung dauert länger" }),
+    ).toBeVisible();
+    const polls = fetch.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(fetch).toHaveBeenCalledTimes(polls);
+    expect(googleAds.purchase).not.toHaveBeenCalled();
   });
 
   it("zeigt vor der Dashboard-Navigation die servergebundene Bestellbestätigung", async () => {
@@ -318,6 +447,7 @@ describe("Zahlungserfolg", () => {
       screen.queryByRole("link", { name: /Checkout/i }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Support/i })).toBeVisible();
+    expect(googleAds.purchase).not.toHaveBeenCalled();
   });
 
   it("leitet eine bei PayPal abgebrochene Zahlung zu den Zahlungsmethoden zurück", async () => {
@@ -340,5 +470,6 @@ describe("Zahlungserfolg", () => {
     expect(navigation.replace).toHaveBeenCalledWith(
       "/checkout?payment=cancelled&resume=payment",
     );
+    expect(googleAds.purchase).not.toHaveBeenCalled();
   });
 });

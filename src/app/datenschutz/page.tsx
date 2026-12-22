@@ -186,17 +186,18 @@ export default function PrivacyPage() {
           den Fortschritt erhöhen. Ab 90 Prozent öffnen sich die Praxisaufgaben.
           Für deren Abschluss prüfen wir die eingereichten Lösungen auf dem
           Server. Im Lernstand speichern wir den Abschlusszeitpunkt der
-          Übungseinheit, keine einzelnen Übungsantworten. Anschließend wird
-          der Wissenstest verfügbar. Nach bestandenem Test wird die nächste
-          Lektion freigegeben. Bereits bestandene oder anerkannte Lektionen
-          bleiben abgeschlossen.
+          Übungseinheit, keine einzelnen Übungsantworten. Anschließend wird der
+          Wissenstest verfügbar. Nach bestandenem Test wird die nächste Lektion
+          freigegeben. Bereits bestandene oder anerkannte Lektionen bleiben
+          abgeschlossen.
         </p>
         <p>
           Die Daten dienen der Vertragserfüllung nach Art. 6 Abs. 1 Buchst. b
           DSGVO und sind ausschließlich dem jeweiligen Konto sowie besonders
           berechtigten Administratorinnen zugänglich. Die Übungshilfen für die
           Praxisaufgaben werden im Browser bereitgestellt. Die Lösungsschlüssel
-          für Wissenstests werden vor der Abgabe nicht an den Browser übertragen.
+          für Wissenstests werden vor der Abgabe nicht an den Browser
+          übertragen.
         </p>
       </section>
 
@@ -290,19 +291,42 @@ export default function PrivacyPage() {
       <section>
         <h2>11. Freiwillige Webstatistik über Vercel Web Analytics</h2>
         <p>
-          Wenn du zustimmst, laden wir Vercel Web Analytics für aggregierte
-          Statistiken der öffentlichen Seiten. Verarbeitet werden können
-          Zeitpunkt, gekürzter Seitenpfad ohne Query-Parameter oder Fragment,
-          Referrer, grobe Region, Gerätetyp, Betriebssystem, Browser und anonyme
-          Ereignisnamen im Buchungsablauf. Namen, E-Mail-Adressen, Bestell- oder
-          Zertifikatsnummern werden nicht als Ereigniswerte übermittelt.
+          Mit deiner Zustimmung nutzen wir Vercel Web Analytics, um zu erkennen,
+          welche Wege zum Kurs führen und wo Buchungen abbrechen. Wir werten
+          öffentliche Seitenaufrufe und ausgewählte Ereignisse zusammengefasst
+          aus. Dabei können Zeitpunkt, Seitenpfad ohne URL-Parameter oder
+          Fragment, verweisende Seite, grobe Region, Gerätetyp, Betriebssystem
+          und Browser verarbeitet werden.
+        </p>
+        <p>
+          Wir unterscheiden den Einstieg über die Startseite oder die Kursseite,
+          Beginn und Abschluss der öffentlichen Probelektionen „Wimper setzen“
+          und „Mias Styling“, den Wechsel zum Angebot und den verwendeten
+          Buchungslink. So können wir Buchungen mit einer, beiden oder keiner
+          Probe vergleichen. Fehlende Zuordnungen weisen wir gesondert aus.
+        </p>
+        <p>
+          Bei der Buchung zählen wir die erreichten Schritte bis zur
+          Zahlungsbestätigung sowie Abbrüche, Verzögerungen und Fehler. Wir
+          unterscheiden, ob Stripe die Zahlung vorbereitet hat, das
+          Zahlungsformular tatsächlich bereit ist oder ein Ladefehler auftritt.
+          Separat zählen wir eingegangene Fragen zur Schulung.
+        </p>
+        <p>
+          Wir verwenden dafür feste Ereignisnamen und Kategorien. Wir senden
+          keine Antworten, Kontaktinhalte, Formulareingaben, Nutzer-, Bestell-,
+          Zahlungs- oder Zertifikatskennungen als Statistikdaten und verknüpfen
+          keine Besucherkennungen mit Google Ads.
         </p>
         <p>
           Automatische Aufrufe von Admin-, Dashboard-, Profil-, Kurs-,
           Zertifikats-, Checkout-, Zahlungsbestätigungs- und Anmeldeseiten sind
-          technisch ausgeschlossen. Vercel Analytics verwendet keine
-          Drittanbieter-Cookies; eine aus der Anfrage gebildete Besucherkennung
-          wird nach Angaben von Vercel nach 24 Stunden verworfen. Die
+          von der Statistik ausgeschlossen. Laut den{" "}
+          <a href="https://vercel.com/docs/analytics/privacy-policy">
+            Datenschutzhinweisen von Vercel Web Analytics
+          </a>{" "}
+          verwendet der Dienst keine Drittanbieter-Cookies und verwirft die aus
+          der Anfrage gebildete Besuchersitzung nach 24 Stunden. Die
           Verarbeitung startet ausschließlich nach Einwilligung gemäß Art. 6
           Abs. 1 Buchst. a DSGVO und § 25 Abs. 1 TDDDG. Du kannst sie unter{" "}
           <a href="/cookie-einstellungen">Cookie-Einstellungen</a> jederzeit mit
@@ -315,26 +339,54 @@ export default function PrivacyPage() {
         <p>
           Wenn du gesondert zustimmst, laden wir das Google-Tag von Google
           Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland. Wir
-          messen damit zwei Schritte im Buchungsablauf.
+          prüfen damit, welche Aktionen Google unseren Anzeigen zuordnen kann.
+          Auch wenn du ohne Anzeige zu uns kommst, können die folgenden
+          Ereignisse an Google übermittelt werden.
+        </p>
+        <ul>
+          <li>
+            Wir erfassen die Abschlüsse der beiden öffentlichen Probelektionen
+            „Wimper setzen“ und „Mias Styling“ getrennt. Außerdem zählen wir,
+            wenn du aus einer abgeschlossenen Probe über „Zum Kurs“ zum
+            Preisbereich gelangst.
+          </li>
+          <li>
+            Wir messen, ob sich die Buchung nach einem Klick auf einen
+            Buchungslink öffnet, ob du die Teilnehmerdaten und anschließend die
+            Rechnungsdaten erfolgreich bestätigst und ob das
+            Stripe-Zahlungsformular einsatzbereit ist.
+          </li>
+          <li>
+            Beim Kontaktformular zählen wir ausschließlich eingegangene Anfragen
+            zum Thema „Frage zur Schulung“.
+          </li>
+        </ul>
+        <p>
+          Für diese acht Aktionen melden wir jeweils die Art des Ereignisses
+          ohne Geldbetrag oder Vorgangskennung. Davon getrennt messen wir zwei
+          Zahlungsschritte.
         </p>
         <ul>
           <li>
             Den <strong>Zahlungsstart</strong> erfassen wir einmal pro Vorgang,
             wenn du nach erfolgreicher Prüfung deiner Eingaben die Zahlung bei
-            Stripe auslöst.
+            Stripe auslöst. Die Zahlung kann danach noch scheitern.
           </li>
           <li>
             Einen <strong>Kauf</strong> erfassen wir erst, wenn unser Server die
-            erfolgreiche Zahlung bestätigt hat.
+            erfolgreiche Zahlung bestätigt hat und dein Browser diese
+            Bestätigung erhält.
           </li>
         </ul>
         <p>
-          Für beide Ereignisse erhält Google den Nettobetrag nach Abzug etwaiger
-          Rabatte und die jeweilige Währung. Um Doppelzählungen zu vermeiden,
-          übermitteln wir beim Zahlungsstart eine pseudonyme Vorgangskennung und
-          beim Kauf eine pseudonyme Bestellkennung. Namen, E-Mail-Adressen,
-          Rechnungsanschriften und Angaben zu deinem Zahlungsmittel übermitteln
-          wir für diese Messung nicht.
+          Nur für diese beiden Zahlungsschritte erhält Google den Nettobetrag
+          nach Abzug etwaiger Rabatte und die jeweilige Währung. Um
+          Doppelzählungen zu vermeiden, übermitteln wir beim Zahlungsstart eine
+          pseudonyme Vorgangskennung und beim Kauf eine pseudonyme
+          Bestellkennung. Antworten in Übungen, Nachrichten, Namen,
+          E-Mail-Adressen, Rechnungsanschriften, Rabattcodes, Stripe-Kennungen
+          und Angaben zu deinem Zahlungsmittel übermitteln wir bei keiner dieser
+          Messungen.
         </p>
         <p>
           Die Verarbeitung und der Zugriff auf optionale Speicherungen beginnen
@@ -342,8 +394,8 @@ export default function PrivacyPage() {
           DSGVO und § 25 Abs. 1 TDDDG. Personalisierte Werbung, Remarketing und
           Google-Signale bleiben in unserer Einbindung deaktiviert. Google kann
           dennoch technische Nutzungs-, Geräte-, Browser-, Referrer- und
-          Anzeigenklickdaten verarbeiten und Daten in Drittländer übermitteln;
-          hierfür gelten die von Google eingesetzten Garantien. Weitere
+          Anzeigenklickdaten verarbeiten und Daten in Drittländer übermitteln.
+          Hierfür gelten die von Google eingesetzten Garantien. Weitere
           Informationen findest du in den{" "}
           <a href="https://policies.google.com/privacy">
             Datenschutzhinweisen von Google
@@ -396,31 +448,60 @@ export default function PrivacyPage() {
             zehn Minuten.
           </li>
           <li>
-            <strong>_gcl_*</strong> (eigene Domain, durch Google gesetzt): kann
-            nach Einwilligung Informationen zu einem Anzeigenklick und dessen
-            Zuordnung zu einer Conversion speichern. Die konkrete Laufzeit wird
-            von Google gesteuert und beträgt typischerweise bis zu 90 Tage. Bei
-            Widerruf laden wir das Google-Tag nicht weiter und löschen
-            zugängliche _gcl_-Speicherungen soweit technisch möglich.
+            Für die <strong>Statistik</strong> merken wir uns bis zum Ende der
+            Sitzung im Tab (<strong>sessionStorage</strong>) den Einstieg, die
+            genutzten Probelektionen, die Herkunft des Buchungsklicks und die
+            erreichten Schritte. Dafür verwenden wir feste Kategorien ohne
+            persönliche Kennung.
+          </li>
+          <li>
+            Für <strong>Google Ads</strong> merken wir uns im sessionStorage bis
+            zum Ende der Sitzung im Tab, welche der acht Aktionen ohne
+            Geldbetrag wir bereits gemeldet haben. Das verhindert, dass zum
+            Beispiel ein erneutes Laden des Zahlungsformulars mehrfach zählt.
+          </li>
+          <li>
+            Um einen Klick dem erreichten Angebot oder der geöffneten Buchung
+            zuzuordnen, merken wir uns je nach deiner Auswahl den angeklickten
+            Link als Kategorie im Arbeitsspeicher. Dieser Vermerk gilt einmalig
+            für höchstens 15 Sekunden.
+          </li>
+          <li>
+            Google kann nach Einwilligung Informationen zu Anzeigenklicks zur
+            Zuordnung von Aktionen auf unserer Domain speichern. Dafür kommen{" "}
+            <a href="https://policies.google.com/technologies/cookies?hl=de">
+              Cookies mit dem Präfix _gcl_
+            </a>{" "}
+            (laut Google 90 Tage) und der lokale Browserspeicher (
+            <strong>_gcl_ls</strong>) infrage. Lokale Einträge können über das
+            Schließen des Tabs hinaus bestehen bleiben, bis sie vom Dienst oder
+            durch Löschen der Websitedaten entfernt werden.
           </li>
           <li>
             Um Doppelzählungen bei Google Ads zu vermeiden, speichern wir mit
             deiner Einwilligung die Kennungen bereits gemeldeter Zahlungsstarts
-            bis zum Ende der Sitzung im Tab (<strong>sessionStorage</strong>).
-            Die Kennungen gemeldeter Käufe bleiben im lokalen Browserspeicher (
+            bis zum Ende der Sitzung im Tab (sessionStorage). Die Kennungen
+            gemeldeter Käufe bleiben im lokalen Browserspeicher (
             <strong>localStorage</strong>), bis du deine Einwilligung widerrufst
             oder die Websitedaten löschst.
           </li>
         </ul>
         <p>
-          Bei ausstehenden Meldungen speichern wir im jeweiligen Browserspeicher
-          die pseudonyme Kennung, den Nettobetrag, die Währung und den
-          Zeitpunkt. Nur solange deine Einwilligung gilt, versuchen wir die
-          Übermittlung erneut. Für den Zahlungsstart ist das bis zum Ende der
-          Sitzung und höchstens 48 Stunden lang möglich, für einen Kauf bis zu
-          90 Tage. Abgelaufene Meldungen löschen wir bei der nächsten Prüfung.
-          Bei Widerruf stoppen wir weitere Versuche und löschen die zugänglichen
-          Einträge für Google Ads.
+          Nur für ausstehende Meldungen über Zahlungsstart und Kauf speichern
+          wir im jeweiligen Browserspeicher die pseudonyme Kennung, den
+          Nettobetrag, die Währung und den Zeitpunkt. Nur solange deine
+          Einwilligung gilt, versuchen wir die Übermittlung erneut. Für den
+          Zahlungsstart ist das bis zum Ende der Sitzung und höchstens 48
+          Stunden lang möglich, für einen Kauf bis zu 90 Tage. Abgelaufene
+          Meldungen löschen wir bei der nächsten Prüfung.
+        </p>
+        <p>
+          Bei Widerruf, Ablauf oder Wechsel der Einwilligungsversion beenden wir
+          die betreffende Messung und löschen bei der Prüfung die dafür
+          zugänglichen Einträge. Das gilt auch für ausstehende Meldungen. Wir
+          melden frühere Probelektionen, Wechsel zum Angebot, Buchungsschritte
+          vor dem Zahlungsstart und Kursanfragen bei einer späteren Zustimmung
+          nicht nach.
         </p>
         <p>
           Im aktiv geöffneten Zahlungsschritt kann Stripe notwendige
@@ -436,25 +517,25 @@ export default function PrivacyPage() {
           .
         </p>
         <p>
-          Notwendige Speicherungen beruhen auf § 25 Abs. 2 Nr. 2 TDDDG; die
-          anschließende Datenverarbeitung auf den jeweils oben genannten
-          Rechtsgrundlagen. Die optionale Google-Ads-Conversion-Messung beruht
-          ausschließlich auf Einwilligung; Remarketing-, personalisierte Werbe-
-          und Social-Media-Pixel sind nicht eingebunden.
+          Notwendige Speicherungen beruhen auf § 25 Abs. 2 Nr. 2 TDDDG. Die
+          anschließende Datenverarbeitung beruht auf den jeweils oben genannten
+          Rechtsgrundlagen. Für die optionalen Speicherungen zur Statistik und
+          zur Google-Ads-Messung benötigen wir jeweils deine Einwilligung.
+          Remarketing-, personalisierte Werbe- und Social-Media-Pixel sind nicht
+          eingebunden.
         </p>
       </section>
 
       <section>
         <h2>14. Empfänger und internationale Übermittlungen</h2>
         <p>
-          Empfänger sind nur Personen und Dienstleister, die Daten für Betrieb,
-          Vertrag oder gesetzliche Pflichten benötigen: Vercel für Hosting,
-          Supabase für Authentifizierung, Datenbank und Speicher, Stripe für
-          Zahlung und Rechnung, Cloudflare für Videoauslieferung und Resend für
-          transaktionale E-Mails sowie – ausschließlich nach Einwilligung –
-          Google für die Conversion-Messung. Behörden, Gerichte, Steuerberatung
-          oder Rechtsberatung erhalten Daten nur, soweit eine Verpflichtung oder
-          ein konkreter Bedarf besteht.
+          Wir nutzen Vercel für Hosting, Supabase für Authentifizierung,
+          Datenbank und Speicher, Stripe für Zahlung und Rechnung, Cloudflare
+          für Videoauslieferung und Resend für transaktionale E-Mails. Mit
+          deiner jeweiligen Einwilligung erhält Vercel Daten für die
+          Webstatistik und Google für die Conversion-Messung. Behörden,
+          Gerichte, Steuerberatung oder Rechtsberatung erhalten Daten nur,
+          soweit eine Verpflichtung oder ein konkreter Bedarf besteht.
         </p>
         <p>
           Soweit ein Dienstleister Auftragsverarbeiter ist, erfolgt die
@@ -602,7 +683,7 @@ export default function PrivacyPage() {
       <section>
         <h2>21. Stand und Änderungen</h2>
         <p>
-          Stand: 18. Dezember 2026. Wir aktualisieren diese Hinweise, wenn sich
+          Diese Fassung vom 22. Dezember 2026 aktualisieren wir, wenn sich
           Funktionen, Anbieter oder Rechtsgrundlagen wesentlich ändern. Eine
           neue optionale Verarbeitung wird nicht ohne die erforderliche erneute
           Einwilligung gestartet.

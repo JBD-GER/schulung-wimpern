@@ -2,7 +2,9 @@
 import { useId, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronDown, RotateCcw } from "lucide-react";
 import { Application } from "@/components/practice/application";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { demoCompleted, demoStarted } from "@/lib/client/funnel";
+import { DemoOfferLink } from "./demo-offer-link";
 import { StudioDemo } from "./studio-demo";
 
 const steps = [
@@ -21,6 +23,16 @@ export function Probelektion() {
   const selector = useRef<HTMLDivElement>(null);
   const listId = useId();
   const done = value.length === steps.length;
+
+  function changeTechnique(next: number[]) {
+    if (!technique) return;
+    setValue(next);
+    // Choosing the tweezers only arms the tool. A successful hand movement
+    // advances the sequence, while undoing a step shortens it.
+    if (next.length !== value.length + 1) return;
+    if (next.length === 1) demoStarted("lash");
+    if (next.length === steps.length) demoCompleted("lash");
+  }
 
   function showSelector() {
     requestAnimationFrame(() => {
@@ -62,7 +74,7 @@ export function Probelektion() {
         className="rounded-3xl border border-line bg-white shadow-soft"
       >
         <div className="grid items-center gap-5 p-2 min-[450px]:p-5 md:grid-cols-[1.13fr_1fr] lg:gap-10 lg:p-8">
-          <Application value={value} change={setValue} />
+          <Application value={value} change={changeTechnique} />
           <div className="px-3 pb-5 sm:px-6 md:py-4">
             <h3 className="font-serif text-[1.65rem] leading-tight font-semibold tracking-tight text-navy lg:text-4xl">
               {done
@@ -122,9 +134,7 @@ export function Probelektion() {
                 >
                   Mias Styling ausprobieren <ArrowRight size={16} aria-hidden />
                 </Button>
-                <ButtonLink href="/weiterbildung#buchen">
-                  Zum Kurs <ArrowRight size={16} aria-hidden />
-                </ButtonLink>
+                <DemoOfferLink demo={technique ? "lash" : undefined} />
                 <button
                   type="button"
                   className="flex min-h-11 cursor-pointer items-center gap-2 px-2 text-sm font-bold text-navy"
@@ -147,7 +157,11 @@ export function Probelektion() {
         </div>
       </div>
       <div hidden={technique}>
-        <StudioDemo onReplay={showSelector} />
+        <StudioDemo
+          onReplay={showSelector}
+          onFirstChoice={technique ? undefined : () => demoStarted("mia")}
+          onComplete={technique ? undefined : () => demoCompleted("mia")}
+        />
       </div>
     </div>
   );

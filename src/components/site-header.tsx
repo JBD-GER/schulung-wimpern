@@ -99,6 +99,7 @@ export function SiteHeader() {
           </ButtonLink>
           <ButtonLink
             href="/checkout"
+            data-funnel-checkout="navigation"
             size="sm"
             className="min-h-11 rounded-full px-5 shadow-none sm:px-6"
           >

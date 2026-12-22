@@ -13,13 +13,19 @@ import {
 } from "react";
 
 import { ConsentDialog } from "./consent-dialog";
-import { trackEvent } from "@/lib/client/analytics";
+import { analyticsEntry, resetAnalyticsVisit } from "@/lib/client/analytics";
+import {
+  cancelFunnelNavigation,
+  checkFunnelDestination,
+  listenForFunnelNavigation,
+} from "@/lib/client/funnel";
 import {
   retryPendingGoogleAdsConversions,
   syncGoogleAdsConsent,
 } from "@/lib/client/google-ads";
 import {
   CONSENT_UPDATED_EVENT,
+  CONSENT_MAX_AGE_SECONDS,
   readBrowserPrivacyConsent,
   restrictBrowserPrivacyConsent,
   type PrivacyConsent,
@@ -98,14 +104,27 @@ export function ConsentManager({
   const [loaded, setLoaded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const pathname = usePathname();
+  const entry = useRef(pathname);
   const channel = useRef<BroadcastChannel | null>(null);
   const localRefusal = useRef<PrivacyConsent | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let expiry: number | undefined;
     const refresh = () => {
+      window.clearTimeout(expiry);
       const stored = readBrowserPrivacyConsent(version) ?? localRefusal.current;
+      if (stored && (stored.analytics || stored.marketing)) {
+        const remaining =
+          Date.parse(stored.updatedAt) +
+          CONSENT_MAX_AGE_SECONDS * 1000 -
+          Date.now();
+        expiry = window.setTimeout(
+          refresh,
+          Math.max(1, Math.min(remaining, 2_000_000_000)),
+        );
+      }
       setConsent((current) =>
         current?.updatedAt === stored?.updatedAt &&
         current?.marketing === stored?.marketing &&
@@ -120,11 +139,14 @@ export function ConsentManager({
       channel.current = new BroadcastChannel(CONSENT_UPDATED_EVENT);
       channel.current.onmessage = refresh;
     }
+    window.addEventListener(CONSENT_UPDATED_EVENT, refresh);
     window.addEventListener("pageshow", refresh);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(expiry);
+      window.removeEventListener(CONSENT_UPDATED_EVENT, refresh);
       channel.current?.close();
       channel.current = null;
       window.removeEventListener("pageshow", refresh);
@@ -133,17 +155,22 @@ export function ConsentManager({
     };
   }, [version]);
 
+  useEffect(listenForFunnelNavigation, []);
+
   useEffect(() => {
-    const onClick = (event: MouseEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const link = target.closest<HTMLAnchorElement>('a[href="/checkout"]');
-      if (!link) return;
-      trackEvent("checkout_cta_clicked");
-    };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
-  }, []);
+    checkFunnelDestination(pathname);
+    if (pathname !== entry.current) entry.current = "";
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    cancelFunnelNavigation();
+    if (consent?.analytics) analyticsEntry(entry.current);
+    else {
+      if (consent) entry.current = "";
+      resetAnalyticsVisit();
+    }
+  }, [loaded, consent]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -187,6 +214,8 @@ export function ConsentManager({
       );
       const isRefusal = !analytics && !marketing;
       if (restricted) {
+        cancelFunnelNavigation();
+        if (!restricted.analytics) resetAnalyticsVisit();
         if (!restricted.marketing) void syncGoogleAdsConsent(restricted);
         setConsent(restricted);
         if (isRefusal) {

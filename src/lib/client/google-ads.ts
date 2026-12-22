@@ -3,6 +3,7 @@
 import {
   cookieConsentVersion,
   readBrowserPrivacyConsent,
+  readFunnelConsent,
   type PrivacyConsent,
 } from "@/lib/privacy-consent";
 
@@ -83,6 +84,7 @@ const conversionConsent = {
 
 let consentDefaultsQueued = false;
 let googleAdsConfigured = false;
+let googleAdsInitialized = false;
 let consentGranted: boolean | null = null;
 let scriptLoadPromise: Promise<boolean> | null = null;
 let cancelScriptLoad: (() => void) | null = null;
@@ -136,13 +138,42 @@ function queueConsentDefaults(tag: GoogleTagFunction): void {
   consentDefaultsQueued = true;
 }
 
+// Only retain click attribution on initialization. Never copy arbitrary
+// query strings, hashes, dynamic paths or referring URLs into event data.
+function measurementPage(landing = false) {
+  const safePaths = [
+    "/",
+    "/weiterbildung",
+    "/checkout",
+    "/kontakt",
+    "/zahlung-erfolgreich",
+  ];
+  const url = new URL(
+    safePaths.includes(location.pathname) ? location.pathname : "/",
+    location.origin,
+  );
+  if (landing) {
+    const params = new URLSearchParams(location.search);
+    for (const key of ["gclid", "gbraid", "wbraid"]) {
+      const value = params.get(key);
+      if (value && /^[A-Za-z0-9_-]{1,512}$/.test(value))
+        url.searchParams.set(key, value);
+    }
+  }
+  return { page_location: url.href, page_referrer: "" };
+}
+
 function queueGoogleAdsConfiguration(tag: GoogleTagFunction): void {
   if (googleAdsConfigured) return;
-  tag("js", new Date());
+  if (!googleAdsInitialized) {
+    tag("js", new Date());
+    googleAdsInitialized = true;
+  }
   tag("config", GOOGLE_ADS_TAG_ID, {
     allow_ad_personalization_signals: false,
     allow_google_signals: false,
     send_page_view: false,
+    ...measurementPage(true),
   });
   googleAdsConfigured = true;
 }
@@ -225,13 +256,33 @@ function deleteGoogleAdsCookies(): void {
   }
 }
 
-function discardUnloadedConversions(): void {
+function discardUnloadedConversions(revoked = false): void {
   // Only modify our local queue while waiting on a slow or failed script.
   if (document.getElementById(GOOGLE_ADS_SCRIPT_ID)?.dataset.loaded === "true")
     return;
   const queue = browserWindow()?.dataLayer ?? [];
   for (let i = queue.length - 1; i >= 0; i--) {
-    const entry = queue[i] as [string, string, { send_to?: string }];
+    const entry = queue[i] as [
+      string,
+      string,
+      { send_to?: string; ad_storage?: string },
+    ];
+    // A delayed script must not restore a prior click ID or consent grant
+    // when the visitor makes a fresh choice on another page.
+    if (revoked && entry?.[0] === "config" && entry[1] === GOOGLE_ADS_TAG_ID) {
+      queue.splice(i, 1);
+      googleAdsConfigured = false;
+      continue;
+    }
+    if (
+      revoked &&
+      entry?.[0] === "consent" &&
+      entry[1] === "update" &&
+      entry[2] === conversionConsent
+    ) {
+      queue.splice(i, 1);
+      continue;
+    }
     if (
       entry?.[0] === "event" &&
       entry[1] === "conversion" &&
@@ -256,10 +307,15 @@ function denyGoogleAdsConsent(): void {
     // Local revocation must still work when a browser extension blocks gtag.
     consentGranted = false;
     cancelScriptLoad?.();
-    discardUnloadedConversions();
+    discardUnloadedConversions(true);
     deleteGoogleAdsCookies();
     cancelPendingRetry();
     memoryDedupe.clear();
+    try {
+      storageFor("purchase")?.removeItem("_gcl_ls");
+    } catch {
+      // The local conversion linker store may be blocked.
+    }
     clearGoogleAdsStorage(storageFor("purchase"));
     clearGoogleAdsStorage(storageFor("begin-checkout"));
   }
@@ -538,6 +594,7 @@ async function trackConversion(
       // gtag.js is designed to drain this queue after it loads; waiting first can
       // lose a purchase when the success page navigates away on a cold request.
       prepared.tag("event", "conversion", {
+        ...measurementPage(),
         send_to:
           kind === "purchase"
             ? GOOGLE_ADS_PURCHASE_DESTINATION
@@ -594,4 +651,84 @@ export async function retryPendingGoogleAdsConversions(): Promise<number> {
       tracked += 1;
   }
   return tracked;
+}
+
+// Static property access is required for Next's client build.
+const funnelLabels = {
+  swv_lash_complete: process.env.NEXT_PUBLIC_GOOGLE_ADS_LASH_COMPLETE_LABEL,
+  swv_mia_complete: process.env.NEXT_PUBLIC_GOOGLE_ADS_MIA_COMPLETE_LABEL,
+  swv_demo_offer: process.env.NEXT_PUBLIC_GOOGLE_ADS_DEMO_OFFER_LABEL,
+  swv_checkout_open: process.env.NEXT_PUBLIC_GOOGLE_ADS_CHECKOUT_OPEN_LABEL,
+  swv_identity_complete:
+    process.env.NEXT_PUBLIC_GOOGLE_ADS_IDENTITY_COMPLETE_LABEL,
+  swv_billing_complete:
+    process.env.NEXT_PUBLIC_GOOGLE_ADS_BILLING_COMPLETE_LABEL,
+  swv_payment_ready: process.env.NEXT_PUBLIC_GOOGLE_ADS_PAYMENT_READY_LABEL,
+  swv_course_inquiry: process.env.NEXT_PUBLIC_GOOGLE_ADS_COURSE_INQUIRY_LABEL,
+} as const;
+
+export type FunnelAction = keyof typeof funnelLabels;
+
+function funnelDestination(action: FunnelAction) {
+  if (!Object.hasOwn(funnelLabels, action)) return null;
+  const label = funnelLabels[action]?.trim();
+  if (
+    !label ||
+    !/^[a-zA-Z0-9_-]{1,100}$/.test(label) ||
+    label === GOOGLE_ADS_BEGIN_CHECKOUT_LABEL ||
+    label === GOOGLE_ADS_PURCHASE_LABEL ||
+    Object.values(funnelLabels).filter((value) => value?.trim() === label)
+      .length !== 1
+  )
+    return null;
+  return GOOGLE_ADS_TAG_ID + "/" + label;
+}
+
+export function canMeasureFunnelAds(): boolean {
+  return (
+    readFunnelConsent()?.marketing === true &&
+    isGoogleAdsTrackingHost() &&
+    (process.env.NODE_ENV !== "production" ||
+      location.origin === "https://www.schulung-wimpernverlaengerung.de")
+  );
+}
+
+// A marker denotes one attempted enqueue, never a delivery receipt.
+// No money, order identifiers or retries for observation-only actions.
+export function trackGoogleAdsFunnel(action: FunnelAction): boolean {
+  try {
+    if (!canMeasureFunnelAds()) return false;
+    const destination = funnelDestination(action);
+    if (!destination) return false;
+    const key =
+      "swv:google-ads:funnel:" + cookieConsentVersion() + ":" + action;
+    if (memoryDedupe.has(key) || inFlightConversions.has(key)) return false;
+    const storage = storageFor("begin-checkout");
+    try {
+      if (storage?.getItem(key) === "1") return false;
+    } catch {
+      // Keep using the in-memory set.
+    }
+    inFlightConversions.add(key);
+    try {
+      const prepared = prepareGoogleAdsTag();
+      if (!prepared || !canMeasureFunnelAds()) return false;
+      prepared.tag("event", "conversion", {
+        send_to: destination,
+        ...measurementPage(),
+      });
+      if (!canMeasureFunnelAds()) return false;
+      memoryDedupe.add(key);
+      try {
+        storage?.setItem(key, "1");
+      } catch {
+        // The tab still deduplicates until a hard reload.
+      }
+      return true;
+    } finally {
+      inFlightConversions.delete(key);
+    }
+  } catch {
+    return false;
+  }
 }

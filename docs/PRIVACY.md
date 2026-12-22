@@ -1,6 +1,7 @@
 # Datenschutz- und Cookie-Abnahme
 
-Die Anwendung trennt notwendige Funktionen von freiwilliger Statistik:
+Die Anwendung trennt notwendige Funktionen, freiwillige Statistik und
+Google-Ads-Erfolgsmessung. Beide optionalen Dienste sind einzeln wählbar.
 
 - Vercel Web Analytics wird erst nach protokollierter Zustimmung geladen.
 - Ohne Zustimmung wird kein Analytics-Script eingebunden.
@@ -9,9 +10,48 @@ Die Anwendung trennt notwendige Funktionen von freiwilliger Statistik:
 - Erlaubte Checkout-Funnel-Ereignisse enthalten keine Namen, E-Mail-Adressen,
   Session-, Bestell-, Zahlungs- oder Zertifikatskennungen. Query-Parameter und
   URL-Fragmente werden vor dem Versand entfernt.
+- Nur mit `analytics` werden Einstieg, Probeweg, Angebotswechsel, Buchungslink
+  und erreichte Schritte für die Statistik unterschieden. Das Vorbereiten der
+  Stripe-Session, das einsatzbereite Formular und Ladefehler getrennt prüfen.
+  Eingegangene Kursanfragen separat zählen.
+- Nur mit `marketing` und auf der konfigurierten Produktionsdomain lädt das
+  direkte Google-Tag im einfachen Einwilligungsmodus. Die acht zusätzlichen
+  Aktionen übermitteln je ein festes Ziel ohne Geldbetrag, Währung oder
+  Transaktions-ID. Zahlungsstart und bestätigter Kauf bleiben getrennt und
+  enthalten den geprüften Nettobetrag nach Rabatt, die Währung und jeweils
+  eine eigene pseudonyme Kennung. Keine Verknüpfung mit Vercel-Kennungen.
 - Stripe wird unabhängig von der Statistik-Einwilligung erst im aktiv
   aufgerufenen Zahlungsschritt geladen. Seine notwendigen Zahlungs- und
   Betrugspräventionsspeicherungen sind keine Marketingfreigabe.
+
+## Abnahme der zusätzlichen Messpunkte
+
+1. Cookiebanner, Cookie-Einstellungen und Datenschutzhinweise gemeinsam
+   prüfen. Im isolierten Test Google und Vercel abfangen und ausschließlich
+   synthetische Eingaben verwenden. Für jede Kombination aus Statistik und
+   Google Ads Netzwerkanfragen und Browserspeicher getrennt kontrollieren.
+   Nur bei erteilter Einwilligung dürfen die jeweiligen optionalen Daten
+   entstehen. Auch automatische URL- und Referrer-Felder auf Kennungen,
+   Nachrichten, Antworten und Formulardaten prüfen.
+2. Der Vermerk für den Weg zum Preisbereich bzw. zur Buchung gilt einmalig
+   für höchstens 15 Sekunden im Arbeitsspeicher. Abweichendes Ziel, Fehler,
+   Widerruf und Ablauf prüfen. Nachträgliche Zustimmung darf frühere
+   Aktionen nicht auslösen. In `sessionStorage` bleiben die Kategorien der
+   Statistik und die Markierungen der acht Ads-Aktionen nach Zweck getrennt
+   bis zum Ende der Sitzung im Tab. Bei gesperrtem Speicher kann nach einem
+   Neuladen die Zuordnung oder der Schutz vor Doppelzählung fehlen.
+3. Für Zahlungsstarts die Markierungen im Tab und ausstehende Meldungen
+   bis höchstens 48 Stunden prüfen, für Käufe die Markierungen im
+   `localStorage` und ausstehende Meldungen bis höchstens 90 Tage.
+   Widerruf, Ablauf und Versionswechsel müssen die jeweilige Messung
+   stoppen. Die erreichbaren Speicherungen des betroffenen Zwecks prüfen,
+   bei Google Ads auch `_gcl_*` und gegebenenfalls `_gcl_ls`. Die jeweils
+   andere Auswahl und notwendige Buchungscookies müssen intakt bleiben.
+4. Vor Freigabe den tatsächlichen Speicher- und Netzwerkbefund im
+   zulässigen Testaufbau mit Tag Assistant und den Konto- und
+   Aufbewahrungseinstellungen der Anbieter abgleichen. Auftragsverarbeitung,
+   Drittlandübermittlungen und Rechtstexte fachlich prüfen. Ein lokaler
+   Callback belegt weder Eingang noch Zuordnung bei Google Ads.
 
 ## Vor dem Produktionsstart
 
@@ -52,6 +92,14 @@ gefragt.
 der konkreten Bestellung. Beide Werte haben unterschiedliche Zwecke und dürfen
 nicht zusammengelegt werden.
 
+Beide Versionswerte fließen über `scripts/legal-text-environment.json` in den
+Rechtstext-Hash ein. Für den Entwurf vor `npm run legal:hash` die vorgesehene
+Cookie-Version und die zutreffenden Anbieterwerte im Prüfprozess verwenden.
+Der Hash mit der bisherigen Cookie-Version passt nach dem Wechsel nicht mehr.
+Den geprüften Stand aus Texten, Konfiguration und Hash gemeinsam ausrollen.
+Bis dahin die bestehende Produktionsfreigabe und den Liveverkauf unverändert
+lassen.
+
 ## Rechtliche Veröffentlichungsfreigabe
 
 Die technischen Texte bleiben mit **LEGAL_TEXTS_APPROVED=false** im
@@ -79,6 +127,8 @@ abschließend in `scripts/legal-text-files.json`.
 
 - Vercel DPA: <https://vercel.com/legal/dpa>
 - Vercel Analytics Privacy: <https://vercel.com/docs/analytics/privacy-policy>
+- [Google-Einwilligungsmodus](https://developers.google.com/tag-platform/security/concepts/consent-mode?hl=de)
+- [Google-Cookies](https://policies.google.com/technologies/cookies?hl=de) und [Speicherung von Anzeigenklicks](https://support.google.com/tagmanager/answer/7549390?hl=de)
 - Supabase Datenschutz: <https://supabase.com/privacy>
 - Cloudflare DPA: <https://www.cloudflare.com/cloudflare-customer-dpa/>
 - Stripe DPA: <https://stripe.com/legal/dpa>

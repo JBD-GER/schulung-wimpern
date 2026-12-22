@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { FunnelAction } from "@/lib/client/google-ads";
 import {
   CONSENT_COOKIE,
+  CONSENT_MAX_AGE_SECONDS,
+  DEFAULT_COOKIE_CONSENT_VERSION,
   serializePrivacyConsent,
   type PrivacyConsent,
 } from "@/lib/privacy-consent";
@@ -13,18 +16,20 @@ type GoogleAdsBrowser = Window & {
 
 const conversionId = "start_0123456789abcdef0123456789abcdef";
 const purchaseId = "e6cfa4a3-03e2-4c0c-8301-fa973760e671";
-const consent: PrivacyConsent = {
-  version: "cookies-google-ads-v1",
-  necessary: true,
-  analytics: false,
-  marketing: true,
-  updatedAt: "2026-07-22T10:00:00.000Z",
-};
-
-function setConsent(marketing: boolean): void {
+function setConsent(
+  marketing: boolean,
+  overrides: Partial<PrivacyConsent> = {},
+): void {
   document.cookie = `${CONSENT_COOKIE}=; Max-Age=0; Path=/`;
   document.cookie = `${CONSENT_COOKIE}=${encodeURIComponent(
-    serializePrivacyConsent({ ...consent, marketing }),
+    serializePrivacyConsent({
+      version: DEFAULT_COOKIE_CONSENT_VERSION,
+      necessary: true,
+      analytics: false,
+      marketing,
+      updatedAt: new Date().toISOString(),
+      ...overrides,
+    }),
   )}; Path=/; SameSite=Lax`;
 }
 
@@ -59,12 +64,306 @@ describe("Google Ads Conversion-Tracking", () => {
     window.sessionStorage.clear();
     delete (window as GoogleAdsBrowser).dataLayer;
     delete (window as GoogleAdsBrowser).gtag;
-    vi.stubEnv("NEXT_PUBLIC_COOKIE_CONSENT_VERSION", consent.version);
+    vi.stubEnv(
+      "NEXT_PUBLIC_COOKIE_CONSENT_VERSION",
+      DEFAULT_COOKIE_CONSENT_VERSION,
+    );
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", window.location.origin);
   });
 
   afterEach(() => {
+    window.history.replaceState(null, "", "/");
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
+  });
+
+  describe("Zusätzliche Aktionen ohne Geldwert", () => {
+    const actions = [
+      "swv_lash_complete",
+      "swv_mia_complete",
+      "swv_demo_offer",
+      "swv_checkout_open",
+      "swv_identity_complete",
+      "swv_billing_complete",
+      "swv_payment_ready",
+      "swv_course_inquiry",
+    ] as const satisfies readonly FunnelAction[];
+    const events = () => commands().filter(([type]) => type === "event");
+
+    beforeEach(() => {
+      for (const action of actions) {
+        const key = action.slice(4).toUpperCase();
+        vi.stubEnv(`NEXT_PUBLIC_GOOGLE_ADS_${key}_LABEL`, "test_" + action);
+      }
+      setConsent(true);
+    });
+
+    it("nutzt einmal das bestehende Tag und genau acht getrennte, wertfreie native Befehle je Tab", async () => {
+      const ads = await import("@/lib/client/google-ads");
+      for (const action of actions) {
+        expect(ads.trackGoogleAdsFunnel(action)).toBe(true);
+        expect(ads.trackGoogleAdsFunnel(action)).toBe(false);
+      }
+      // @ts-expect-error Unknown strings are rejected at runtime as well.
+      expect(ads.trackGoogleAdsFunnel("swv_unknown")).toBe(false);
+      finishScriptLoad();
+      expect(document.querySelectorAll("script")).toHaveLength(1);
+      expect(commands().filter(([kind]) => kind === "config")).toHaveLength(1);
+      for (const entry of (window as GoogleAdsBrowser).dataLayer ?? []) {
+        expect(Object.prototype.toString.call(entry)).toBe(
+          "[object Arguments]",
+        );
+      }
+      vi.resetModules();
+      const reloaded = await import("@/lib/client/google-ads");
+      for (const action of actions)
+        expect(reloaded.trackGoogleAdsFunnel(action)).toBe(false);
+      expect(events()).toEqual(
+        actions.map((action) => [
+          "event",
+          "conversion",
+          {
+            send_to: "AW-17687107752/test_" + action,
+            page_location: location.origin + "/",
+            page_referrer: "",
+          },
+        ]),
+      );
+      expect(localStorage.length).toBe(0);
+      expect(sessionStorage.length).toBe(8);
+      await expect(reloaded.retryPendingGoogleAdsConversions()).resolves.toBe(
+        0,
+      );
+    });
+
+    it("isoliert fehlende, ungültige, doppelte und mit den Zahlungszielen kollidierende Labels", async () => {
+      vi.stubEnv("NEXT_PUBLIC_GOOGLE_ADS_LASH_COMPLETE_LABEL", undefined);
+      vi.stubEnv("NEXT_PUBLIC_GOOGLE_ADS_MIA_COMPLETE_LABEL", "AW-123/wrong");
+      vi.stubEnv(
+        "NEXT_PUBLIC_GOOGLE_ADS_DEMO_OFFER_LABEL",
+        " test_swv_checkout_open ",
+      );
+      vi.stubEnv(
+        "NEXT_PUBLIC_GOOGLE_ADS_IDENTITY_COMPLETE_LABEL",
+        "mBgxCKulnM8dEKix7_FB",
+      );
+      vi.stubEnv(
+        "NEXT_PUBLIC_GOOGLE_ADS_BILLING_COMPLETE_LABEL",
+        "CYkbCMihnM8dEKix7_FB",
+      );
+      const ads = await import("@/lib/client/google-ads");
+      for (const action of actions.slice(0, 6)) {
+        expect(ads.trackGoogleAdsFunnel(action)).toBe(false);
+      }
+      expect(commands()).toEqual([]);
+      expect(sessionStorage.length).toBe(0);
+      expect(ads.trackGoogleAdsFunnel("swv_payment_ready")).toBe(true);
+      expect(ads.trackGoogleAdsFunnel("swv_course_inquiry")).toBe(true);
+      finishScriptLoad();
+      installGoogleTagProcessor();
+      const net = { value: 125.21, currency: "EUR" };
+      await expect(
+        ads.trackGoogleAdsBeginCheckout({ ...net, conversionId }),
+      ).resolves.toBe(true);
+      await expect(
+        ads.trackGoogleAdsPurchase({ ...net, transactionId: purchaseId }),
+      ).resolves.toBe(true);
+      expect(events().map(([, , event]) => event)).toMatchObject([
+        { send_to: "AW-17687107752/test_swv_payment_ready" },
+        { send_to: "AW-17687107752/test_swv_course_inquiry" },
+        {
+          send_to: ads.GOOGLE_ADS_BEGIN_CHECKOUT_DESTINATION,
+          ...net,
+          transaction_id: conversionId,
+        },
+        {
+          send_to: ads.GOOGLE_ADS_PURCHASE_DESTINATION,
+          ...net,
+          transaction_id: purchaseId,
+        },
+      ]);
+    });
+
+    it("sendet nur erlaubte Klickparameter bei der Initialisierung und bereinigte Pfade beim Wechsel", async () => {
+      window.history.replaceState(
+        null,
+        "",
+        "/weiterbildung?gclid=Ad_1&gbraid=Ad-2&wbraid=Ad3&email=private%40example.test&code=secret#buchen",
+      );
+      const ads = await import("@/lib/client/google-ads");
+      const ready = ads.syncGoogleAdsConsent();
+      finishScriptLoad();
+      await ready;
+      window.history.replaceState(
+        null,
+        "",
+        "/checkout?session_id=cs_test_hidden&gclid=x%40example.test#private",
+      );
+      expect(ads.trackGoogleAdsFunnel("swv_payment_ready")).toBe(true);
+      expect(commands().filter(([kind]) => kind === "config")).toEqual([
+        [
+          "config",
+          ads.GOOGLE_ADS_TAG_ID,
+          {
+            page_location:
+              location.origin +
+              "/weiterbildung?gclid=Ad_1&gbraid=Ad-2&wbraid=Ad3",
+            page_referrer: "",
+            allow_ad_personalization_signals: false,
+            allow_google_signals: false,
+            send_page_view: false,
+          },
+        ],
+      ]);
+      expect(events()[0][2]).toMatchObject({
+        page_location: location.origin + "/checkout",
+        page_referrer: "",
+      });
+      expect(JSON.stringify(commands())).not.toMatch(
+        /cs_test|private|secret|example.test|#buchen/,
+      );
+    });
+
+    it("verwirft ungültige Klickparameter und schirmt dynamische Pfade ab", async () => {
+      window.history.replaceState(
+        null,
+        "",
+        "/zertifikat/pruefen/private?gclid=user%40example.test&gbraid=a%2Fb&wbraid=" +
+          "a".repeat(513),
+      );
+      const ads = await import("@/lib/client/google-ads");
+      const ready = ads.syncGoogleAdsConsent();
+      finishScriptLoad();
+      await ready;
+      expect(commands().find(([kind]) => kind === "config")?.[2]).toMatchObject(
+        {
+          page_location: location.origin + "/",
+          page_referrer: "",
+        },
+      );
+      expect(events()).toHaveLength(0);
+    });
+
+    it("bleibt bei Statistik allein, fremder Domain, früherem Einwilligungstext oder fehlendem Cookie aus", async () => {
+      const ads = await import("@/lib/client/google-ads");
+      setConsent(false, { analytics: true });
+      expect(ads.trackGoogleAdsFunnel("swv_demo_offer")).toBe(false);
+      setConsent(true);
+      vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://other.example.test");
+      expect(ads.trackGoogleAdsFunnel("swv_demo_offer")).toBe(false);
+      vi.stubEnv("NEXT_PUBLIC_SITE_URL", location.origin);
+      const version = "cookies-2026-12-18";
+      vi.stubEnv("NEXT_PUBLIC_COOKIE_CONSENT_VERSION", version);
+      setConsent(true, { version });
+      expect(ads.trackGoogleAdsFunnel("swv_demo_offer")).toBe(false);
+      vi.stubEnv(
+        "NEXT_PUBLIC_COOKIE_CONSENT_VERSION",
+        DEFAULT_COOKIE_CONSENT_VERSION,
+      );
+      document.cookie = `${CONSENT_COOKIE}=; Max-Age=0; Path=/`;
+      expect(ads.trackGoogleAdsFunnel("swv_demo_offer")).toBe(false);
+      expect(commands()).toEqual([]);
+      expect(sessionStorage.length).toBe(0);
+      expect(document.querySelector("script")).toBeNull();
+      setConsent(true);
+      const ready = ads.syncGoogleAdsConsent();
+      finishScriptLoad();
+      await ready;
+      expect(events()).toEqual([]);
+    });
+
+    it.each(["Widerruf", "Ablauf", "Versionswechsel"])(
+      "entfernt bei %s wartende Befehle, Marker und Wiederholungen und sendet nichts nach",
+      async (reason) => {
+        const ads = await import("@/lib/client/google-ads");
+        expect(ads.trackGoogleAdsFunnel("swv_mia_complete")).toBe(true);
+        const start = ads.trackGoogleAdsBeginCheckout({
+          conversionId,
+          value: 125.21,
+          currency: "EUR",
+        });
+        expect(events()).toHaveLength(2);
+        expect(sessionStorage.length).toBe(2);
+        localStorage.setItem("_gcl_ls", "click");
+        sessionStorage.setItem("other", "preserve");
+        if (reason === "Widerruf") setConsent(false);
+        if (reason === "Ablauf")
+          setConsent(true, {
+            updatedAt: new Date(
+              Date.now() - CONSENT_MAX_AGE_SECONDS * 1000,
+            ).toISOString(),
+          });
+        if (reason === "Versionswechsel")
+          setConsent(true, { version: "cookies-2026-12-18" });
+        expect(ads.trackGoogleAdsFunnel("swv_demo_offer")).toBe(false);
+        await expect(ads.syncGoogleAdsConsent()).resolves.toBe(false);
+        await expect(start).resolves.toBe(false);
+        expect(sessionStorage.length).toBe(1);
+        expect(sessionStorage.getItem("other")).toBe("preserve");
+        expect(localStorage.length).toBe(0);
+        expect(document.querySelector("script")).toBeNull();
+        setConsent(true);
+        const ready = ads.syncGoogleAdsConsent();
+        finishScriptLoad();
+        await ready;
+        await expect(ads.retryPendingGoogleAdsConversions()).resolves.toBe(0);
+        expect(events()).toEqual([]);
+        expect(ads.trackGoogleAdsFunnel("swv_mia_complete")).toBe(true);
+      },
+    );
+
+    it("entfernt die alte Klick-ID bei Widerruf vor dem Laden des Tags", async () => {
+      const ads = await import("@/lib/client/google-ads");
+      history.replaceState(null, "", "/?gclid=discarded");
+      expect(ads.trackGoogleAdsFunnel("swv_mia_complete")).toBe(true);
+      setConsent(false);
+      await ads.syncGoogleAdsConsent();
+      expect(JSON.stringify(commands())).not.toContain("discarded");
+      history.replaceState(null, "", "/weiterbildung?gclid=allowed");
+      setConsent(true);
+      const ready = ads.syncGoogleAdsConsent();
+      finishScriptLoad();
+      await ready;
+      expect(commands().filter(([type]) => type === "js")).toHaveLength(1);
+      expect(commands().filter(([type]) => type === "config")).toHaveLength(1);
+      expect(JSON.stringify(commands())).toContain("gclid=allowed");
+      expect(events()).toEqual([]);
+    });
+
+    it("blockiert den synchronen Wiedereintritt und bleibt nach einem blockierten Tag nutzbar", async () => {
+      const ads = await import("@/lib/client/google-ads");
+      const ready = ads.syncGoogleAdsConsent();
+      finishScriptLoad();
+      await ready;
+      const browser = window as GoogleAdsBrowser;
+      const nativeTag = browser.gtag!;
+      browser.gtag = () => {
+        throw new Error("Tag blockiert");
+      };
+      expect(ads.trackGoogleAdsFunnel("swv_identity_complete")).toBe(false);
+      let nested: boolean | undefined;
+      browser.gtag = (...args) => {
+        browser.gtag = nativeTag;
+        nested = ads.trackGoogleAdsFunnel("swv_identity_complete");
+        nativeTag(...args);
+      };
+      expect(ads.trackGoogleAdsFunnel("swv_identity_complete")).toBe(true);
+      expect(nested).toBe(false);
+      expect(events()).toHaveLength(1);
+    });
+
+    it("merkt bei blockiertem Sitzungsspeicher jede Aktion unabhängig im Arbeitsspeicher", async () => {
+      const ads = await import("@/lib/client/google-ads");
+      vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+        throw new DOMException("blocked", "SecurityError");
+      });
+      expect(ads.trackGoogleAdsFunnel("swv_lash_complete")).toBe(true);
+      finishScriptLoad();
+      expect(ads.trackGoogleAdsFunnel("swv_lash_complete")).toBe(false);
+      expect(ads.trackGoogleAdsFunnel("swv_mia_complete")).toBe(true);
+      expect(events()).toHaveLength(2);
+      expect(localStorage.length).toBe(0);
+    });
   });
 
   it("ordnet den beiden Netto-Ereignissen die richtigen neuen Google-Ads-Ziele zu", async () => {

@@ -18,6 +18,11 @@ const stripeMocks = vi.hoisted(() => ({
 const googleAds = vi.hoisted(() => ({ beginCheckout: vi.fn() }));
 
 vi.mock("@/lib/client/analytics", () => ({ trackEvent: vi.fn() }));
+vi.mock("@/lib/client/funnel", () => ({
+  cancelFunnelNavigation: vi.fn(),
+  checkoutOpened: vi.fn(),
+  funnelStep: vi.fn(),
+}));
 vi.mock("@/lib/client/google-ads", () => ({
   trackGoogleAdsBeginCheckout: googleAds.beginCheckout,
 }));
@@ -76,6 +81,12 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { CheckoutFlow } from "@/components/checkout/checkout-flow";
+import { trackEvent } from "@/lib/client/analytics";
+import {
+  cancelFunnelNavigation,
+  checkoutOpened,
+  funnelStep,
+} from "@/lib/client/funnel";
 import { CONSENT_UPDATED_EVENT } from "@/lib/privacy-consent";
 
 const product = {
@@ -258,6 +269,7 @@ describe("Checkout-Zahlungsfluss", () => {
   }
 
   beforeEach(() => {
+    vi.clearAllMocks();
     window.history.replaceState(null, "", "/checkout");
     stripeMocks.checkoutSession = null;
     stripeMocks.confirm.mockReset();
@@ -310,6 +322,33 @@ describe("Checkout-Zahlungsfluss", () => {
     vi.unstubAllGlobals();
   });
 
+  it("misst die Firmenrechnung erst nach erfolgreicher Validierung", async () => {
+    const user = userEvent.setup();
+    renderFlow();
+    await reachBillingStep(user);
+    await user.click(screen.getByRole("radio", { name: "Unternehmen" }));
+    const next = screen.getByRole("button", { name: /Zur sicheren Zahlung/ });
+    await user.click(next);
+    expect(
+      await screen.findByText("Bitte gib den Firmennamen ein."),
+    ).toBeVisible();
+    expect(funnelStep).toHaveBeenCalledExactlyOnceWith("swv_identity_complete");
+    await user.type(screen.getByLabelText(/^Firmenname/), "Musterfirma");
+    await user.type(
+      screen.getByLabelText(/^Straße und Hausnummer/),
+      "Musterweg 12",
+    );
+    await user.type(screen.getByLabelText(/^Postleitzahl/), "31633");
+    await user.type(screen.getByLabelText(/^Ort/), "Leese");
+    await user.click(next);
+    await screen.findByRole("heading", { name: "Sicher bezahlen" });
+    expect(vi.mocked(funnelStep).mock.calls).toEqual([
+      ["swv_identity_complete"],
+      ["swv_billing_complete"],
+    ]);
+    expect(googleAds.beginCheckout).not.toHaveBeenCalled();
+  });
+
   it("behält Rechnungsdaten beim Zurückgehen aus dem Zahlungsschritt", async () => {
     const user = userEvent.setup();
     renderFlow();
@@ -338,8 +377,16 @@ describe("Checkout-Zahlungsfluss", () => {
     );
     await screen.findByText("Stripe-Zahlungsformular");
     expect(googleAds.beginCheckout).not.toHaveBeenCalled();
+    expect(trackEvent).toHaveBeenCalledWith("checkout_payment_form_opened");
+    expect(vi.mocked(funnelStep).mock.calls).toEqual([
+      ["swv_identity_complete"],
+      ["swv_billing_complete"],
+    ]);
 
     act(() => stripeMocks.paymentElementOnReady?.());
+    act(() => stripeMocks.paymentElementOnReady?.());
+    expect(funnelStep).toHaveBeenNthCalledWith(3, "swv_payment_ready");
+    expect(funnelStep).toHaveBeenCalledTimes(3);
     expect(googleAds.beginCheckout).not.toHaveBeenCalled();
 
     const firstOptions = stripeMocks.providerOptions.at(-1);
@@ -413,6 +460,11 @@ describe("Checkout-Zahlungsfluss", () => {
     expect(screen.getByText("19,03 €")).toBeVisible();
     expect(screen.getAllByText("119,20 €").length).toBeGreaterThanOrEqual(1);
     act(() => stripeMocks.paymentElementOnReady?.());
+    expect(vi.mocked(funnelStep).mock.calls).toEqual([
+      ["swv_identity_complete"],
+      ["swv_billing_complete"],
+      ["swv_payment_ready"],
+    ]);
     expect(googleAds.beginCheckout).not.toHaveBeenCalled();
 
     await user.click(
@@ -420,6 +472,9 @@ describe("Checkout-Zahlungsfluss", () => {
     );
 
     await waitFor(() => expect(stripeMocks.confirm).toHaveBeenCalledOnce());
+    expect(stripeMocks.replace).toHaveBeenCalledWith(
+      "/zahlung-erfolgreich?session_id=cs_test_discounted_checkout",
+    );
     expect(stripeMocks.updateBillingAddress).toHaveBeenCalledOnce();
     expect(stripeMocks.validateElements).toHaveBeenCalledOnce();
     expect(googleAds.beginCheckout).toHaveBeenCalledExactlyOnceWith({
@@ -612,6 +667,13 @@ describe("Checkout-Zahlungsfluss", () => {
       screen.getByRole("link", { name: "Zahlungsmethoden neu laden" }),
     ).toHaveAttribute("href", "/checkout?payment=recovering&resume=payment");
     expect(screen.queryByText(/Loading chunk/i)).not.toBeInTheDocument();
+    expect(trackEvent).toHaveBeenCalledWith(
+      "checkout_payment_methods_load_error",
+    );
+    expect(funnelStep).toHaveBeenCalledWith("swv_billing_complete");
+    expect(funnelStep).not.toHaveBeenCalledWith("swv_payment_ready");
+    act(() => stripeMocks.paymentElementOnReady?.());
+    expect(funnelStep).not.toHaveBeenCalledWith("swv_payment_ready");
     expect(googleAds.beginCheckout).not.toHaveBeenCalled();
   });
 
@@ -651,6 +713,11 @@ describe("Checkout-Zahlungsfluss", () => {
     renderFlow(true);
 
     expect(await screen.findByText("Stripe-Zahlungsformular")).toBeVisible();
+    expect(cancelFunnelNavigation).toHaveBeenCalled();
+    expect(checkoutOpened).not.toHaveBeenCalled();
+    expect(funnelStep).not.toHaveBeenCalled();
+    act(() => stripeMocks.paymentElementOnReady?.());
+    expect(funnelStep).toHaveBeenCalledExactlyOnceWith("swv_payment_ready");
     expect(
       screen.getByRole("heading", { name: "Sicher bezahlen" }),
     ).toBeVisible();

@@ -334,6 +334,7 @@ export default async function CourseDetails({
             <PriceDisplay product={product} />
             <ButtonLink
               href="/checkout"
+              data-funnel-checkout="detail"
               size="lg"
               className="rounded-full shadow-none max-[413px]:px-4 max-[413px]:text-sm max-[359px]:w-full"
             >

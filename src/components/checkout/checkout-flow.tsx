@@ -38,6 +38,11 @@ import { COURSE_ACCESS_LABEL } from "@/data/access-policy";
 import { EARLY_ACCESS_ACCEPTANCE_TEXT } from "@/data/checkout-legal";
 import { COURSE } from "@/data/course";
 import { trackEvent } from "@/lib/client/analytics";
+import {
+  cancelFunnelNavigation,
+  checkoutOpened,
+  funnelStep,
+} from "@/lib/client/funnel";
 import { trackGoogleAdsBeginCheckout } from "@/lib/client/google-ads";
 import { formatPrice } from "@/lib/utils";
 import { checkoutPasswordSchema } from "@/lib/validation/checkout";
@@ -491,11 +496,10 @@ function AccountStep({
   resumePayment,
   onResumePayment,
 }: {
-  onComplete: (identity: {
-    firstName: string;
-    lastName: string;
-    email: string;
-  }) => void;
+  onComplete: (
+    identity: { firstName: string; lastName: string; email: string },
+    submitted: boolean,
+  ) => void;
   resumePayment: boolean;
   onResumePayment: (
     identity: { firstName: string; lastName: string; email: string },
@@ -505,6 +509,7 @@ function AccountStep({
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [message, setMessage] = useState<string | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const freshEntry = useRef(false);
   const [authenticatedUser, setAuthenticatedUser] =
     useState<AuthenticatedCheckoutUser | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -543,6 +548,8 @@ function AccountStep({
         body: JSON.stringify(values),
       });
       const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        ready?: boolean;
         error?: string;
         message?: string;
       };
@@ -554,7 +561,7 @@ function AccountStep({
         Object.assign(error, { code: data.error });
         throw error;
       }
-      return data;
+      return data?.ok === true && data.ready !== false;
     } finally {
       createIntentInFlightRef.current = false;
       setCreatingIntent(false);
@@ -571,7 +578,8 @@ function AccountStep({
       emailVerified?: boolean;
       user?: { email?: string; firstName?: string; lastName?: string };
     };
-    if (!response.ok || !data.authenticated || !data.user?.email) return null;
+    if (!response.ok || typeof data?.authenticated !== "boolean") return;
+    if (!data.authenticated || !data.user?.email) return null;
     return {
       firstName: data.user.firstName ?? "",
       lastName: data.user.lastName ?? "",
@@ -579,6 +587,11 @@ function AccountStep({
       emailVerified: Boolean(data.emailVerified),
     } satisfies AuthenticatedCheckoutUser;
   }
+
+  useEffect(() => {
+    // Only the rendered, usable first step can consume a booking click.
+    if (!checkingSession && freshEntry.current) checkoutOpened();
+  }, [checkingSession]);
 
   useEffect(() => {
     let active = true;
@@ -633,21 +646,37 @@ function AccountStep({
         intentData.identity.lastName
       ) {
         if (active) {
-          onComplete({
-            firstName: intentData.identity.firstName,
-            lastName: intentData.identity.lastName,
-            email: intentData.identity.email,
-          });
+          // Restoring an existing intent is not another submission.
+          onComplete(
+            {
+              firstName: intentData.identity.firstName,
+              lastName: intentData.identity.lastName,
+              email: intentData.identity.email,
+            },
+            false,
+          );
         }
         return;
       }
 
       const currentUser = await readAuthenticatedUser();
-      if (active) setAuthenticatedUser(currentUser);
+      if (active) {
+        // A missing/expired intent is normal for a new visitor. A failed
+        // status check must not turn a possible recovery into a new click.
+        freshEntry.current =
+          !resumePayment &&
+          currentUser !== undefined &&
+          (intentResponse.status === 401 ||
+            intentResponse.status === 410 ||
+            (intentResponse.ok && intentData.ready === false));
+        setAuthenticatedUser(currentUser ?? null);
+      }
     })()
       .catch(() => undefined)
       .finally(() => {
-        if (active) setCheckingSession(false);
+        if (!active) return;
+        if (!freshEntry.current) cancelFunnelNavigation();
+        setCheckingSession(false);
       });
     return () => {
       active = false;
@@ -659,7 +688,7 @@ function AccountStep({
   async function signup(values: AccountValues) {
     setMessage(null);
     try {
-      await createIntent({
+      const accepted = await createIntent({
         firstName: values.firstName,
         lastName: values.lastName,
         email: values.email,
@@ -667,12 +696,14 @@ function AccountStep({
       });
       accountForm.resetField("password");
       accountForm.resetField("passwordConfirmation");
-      trackEvent("checkout_identity_completed");
-      onComplete({
-        firstName: values.firstName,
-        lastName: values.lastName,
-        email: values.email,
-      });
+      onComplete(
+        {
+          firstName: values.firstName,
+          lastName: values.lastName,
+          email: values.email,
+        },
+        accepted,
+      );
     } catch (error) {
       if (
         error instanceof Error &&
@@ -704,13 +735,12 @@ function AccountStep({
     if (!authenticatedUser) return;
     setMessage(null);
     try {
-      await createIntent({
+      const accepted = await createIntent({
         firstName: authenticatedUser.firstName,
         lastName: authenticatedUser.lastName,
         email: authenticatedUser.email,
       });
-      trackEvent("checkout_identity_completed");
-      onComplete(authenticatedUser);
+      onComplete(authenticatedUser, accepted);
     } catch (error) {
       setMessage(
         error instanceof Error
@@ -795,9 +825,8 @@ function AccountStep({
       return;
     }
     try {
-      await createIntent(identity);
-      trackEvent("checkout_identity_completed");
-      onComplete(identity);
+      const accepted = await createIntent(identity);
+      onComplete(identity, accepted);
     } catch (error) {
       setMessage(
         error instanceof Error
@@ -1341,6 +1370,7 @@ function PaymentPanel({
   onCancel,
   onOperationStart,
   onOperationEnd,
+  onPaymentReady,
   cancelling,
 }: {
   sessionId: string;
@@ -1352,6 +1382,7 @@ function PaymentPanel({
   onCancel: () => void;
   onOperationStart: (operation: PaymentOperation) => boolean;
   onOperationEnd: (operation: PaymentOperation) => void;
+  onPaymentReady: () => void;
   cancelling: boolean;
 }) {
   const result = useCheckoutElements();
@@ -1363,6 +1394,7 @@ function PaymentPanel({
     string | null
   >(null);
   const confirmInFlightRef = useRef(false);
+  const activePanel = useRef<HTMLDivElement>(null);
 
   const providerLoadFailed = result.type === "error";
 
@@ -1577,7 +1609,7 @@ function PaymentPanel({
   }
 
   return (
-    <div className="space-y-5">
+    <div ref={activePanel} className="space-y-5">
       <section
         className="rounded-xl border border-navy/15 bg-ivory/60 p-4"
         aria-labelledby="binding-order-total"
@@ -1710,7 +1742,10 @@ function PaymentPanel({
       </section>
       <PaymentElement
         options={checkoutPaymentElementOptions}
-        onReady={() => setFailedPaymentSessionId(null)}
+        onReady={() => {
+          setFailedPaymentSessionId(null);
+          if (activePanel.current?.isConnected) onPaymentReady();
+        }}
         onLoadError={() => {
           trackEvent("checkout_payment_methods_load_error");
           setFailedPaymentSessionId(sessionId);
@@ -1814,6 +1849,9 @@ function PaymentStep({
   const router = useRouter();
   const operationInFlightRef = useRef<PaymentOperation | null>(null);
   const resumeAttemptedRef = useRef(false);
+  // The provider remounts on a promotion. Only the first ready event
+  // matters, even when consent changes before the replacement loads.
+  const paymentReady = useRef(false);
 
   const startOperation = useCallback(
     (operation: PaymentOperation) => {
@@ -2369,6 +2407,11 @@ function PaymentStep({
             onCancel={() => void cancelPayment()}
             onOperationStart={startOperation}
             onOperationEnd={endOperation}
+            onPaymentReady={() => {
+              if (paymentReady.current) return;
+              paymentReady.current = true;
+              funnelStep("swv_payment_ready");
+            }}
             cancelling={cancelling}
           />
         </CheckoutElementsProvider>
@@ -2389,6 +2432,7 @@ export function CheckoutFlow({
   resumePayment?: boolean;
 }) {
   const [step, setStep] = useState(1);
+  const activeFlow = useRef<HTMLDivElement>(null);
   const [identity, setIdentity] = useState<{
     firstName: string;
     lastName: string;
@@ -2476,12 +2520,16 @@ export function CheckoutFlow({
       setNavigating(false);
     }
   }
-  if (
+  const unavailable =
     !product.available ||
     product.unitAmount === null ||
     !product.currency ||
-    !consentVersion
-  ) {
+    !consentVersion;
+  useEffect(() => {
+    if (unavailable || resumePayment) cancelFunnelNavigation();
+  }, [unavailable, resumePayment]);
+
+  if (unavailable) {
     return (
       <div
         className="rounded-2xl border border-gold/30 bg-gold/5 p-6"
@@ -2505,7 +2553,7 @@ export function CheckoutFlow({
     );
   }
   return (
-    <div>
+    <div ref={activeFlow}>
       <StepIndicator
         step={step}
         onNavigate={(targetStep) => void navigateToPreviousStep(targetStep)}
@@ -2540,9 +2588,13 @@ export function CheckoutFlow({
               setBilling(resumedBilling);
               setStep(3);
             }}
-            onComplete={(value) => {
+            onComplete={(value, submitted) => {
               setIdentity(value);
               setStep(2);
+              if (submitted && activeFlow.current?.isConnected) {
+                trackEvent("checkout_identity_completed");
+                funnelStep("swv_identity_complete");
+              }
             }}
           />
         )}
@@ -2553,8 +2605,10 @@ export function CheckoutFlow({
             onBack={() => void navigateToPreviousStep(1)}
             onComplete={(value) => {
               setBilling(value);
-              trackEvent("checkout_billing_completed");
               setStep(3);
+              if (!activeFlow.current?.isConnected) return;
+              trackEvent("checkout_billing_completed");
+              funnelStep("swv_billing_complete");
             }}
           />
         )}

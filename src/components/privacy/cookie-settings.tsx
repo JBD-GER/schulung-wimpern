@@ -34,14 +34,14 @@ export function CookieSettings() {
       Icon: BarChart3,
       status: consent?.analytics ? "Aktiv" : "Aus",
       detail:
-        "Vercel Web Analytics misst Aufrufe öffentlicher Seiten und anonyme Schritte bei der Buchung. Persönliche Kursseiten bleiben ausgenommen.",
+        "Vercel Web Analytics zeigt uns, über welche Seiten und Probelektionen Besucherinnen zum Angebot und zur Buchung gelangen. Wir zählen auch eingegangene Kursanfragen und prüfen, ob das Zahlungsformular lädt. Bis zum Ende der Sitzung im Tab merken wir uns dafür den Einstieg, die genutzten Proben, den Buchungslink und erreichte Schritte. Antworten, Formulareingaben und persönliche Kursseiten bleiben ausgenommen.",
     },
     {
       title: "Google Ads",
       Icon: MousePointerClick,
       status: consent?.marketing ? "Aktiv" : "Aus",
       detail:
-        "Mit deiner Einwilligung messen wir den Zahlungsstart, wenn du die Zahlung bei Stripe auslöst. Den Kauf zählen wir erst nach Bestätigung der Zahlung durch unseren Server. Google erhält jeweils den Nettobetrag nach Rabatt, die Währung und eine pseudonyme Vorgangs- oder Bestellkennung. Personalisierte Werbung und Remarketing bleiben aus.",
+        "Damit Google Aktionen unseren Anzeigen zuordnen kann, melden wir abgeschlossene Probelektionen, den Wechsel von der Probe zum Angebot und eingegangene Kursanfragen. Bei der Buchung zählen wir das Öffnen, die Bestätigung der Teilnehmer- und Rechnungsdaten sowie die Bereitschaft des Zahlungsformulars. Wir melden diese Schritte ohne deine Eingaben und merken sie uns bis zum Ende der Sitzung im Tab, um Doppelzählungen zu vermeiden. Bei Zahlungsstart und bestätigtem Kauf erhält Google zusätzlich den Nettobetrag nach Rabatt, die Währung und eine pseudonyme Vorgangs- oder Bestellkennung. Personalisierte Werbung und Remarketing bleiben aus.",
     },
   ];
 

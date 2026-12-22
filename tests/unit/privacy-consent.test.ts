@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   CONSENT_COOKIE,
@@ -47,7 +47,12 @@ describe("Datenschutzeinwilligung", () => {
   });
 
   it("verkleinert die Auswahl bei Widerruf sofort und erlaubt neue Dienste erst nach Bestätigung", () => {
-    const stored = { ...consent, analytics: false, marketing: true };
+    const stored = {
+      ...consent,
+      updatedAt: new Date().toISOString(),
+      analytics: false,
+      marketing: true,
+    };
     document.cookie = `${CONSENT_COOKIE}=${encodeURIComponent(serializePrivacyConsent(stored))}; Path=/`;
     try {
       restrictBrowserPrivacyConsent(consent.version, true, false);
@@ -63,6 +68,32 @@ describe("Datenschutzeinwilligung", () => {
         marketing: false,
       });
     } finally {
+      document.cookie = `${CONSENT_COOKIE}=; Path=/; Max-Age=0`;
+    }
+  });
+
+  it("beachtet auch bei blockierter Cookie-Schreibfreigabe den Widerruf eines lesbaren Opt-ins", () => {
+    const stored = {
+      ...consent,
+      updatedAt: new Date(Date.now() - 3000).toISOString(),
+    };
+    document.cookie = `${CONSENT_COOKIE}=${encodeURIComponent(serializePrivacyConsent(stored))}; Path=/`;
+    const blocked = vi
+      .spyOn(document, "cookie", "set")
+      .mockImplementation(() => {});
+    try {
+      restrictBrowserPrivacyConsent(consent.version, true, false);
+      expect(readBrowserPrivacyConsent(consent.version)).toMatchObject({
+        analytics: true,
+        marketing: false,
+      });
+      restrictBrowserPrivacyConsent(consent.version, false, false);
+      expect(readBrowserPrivacyConsent(consent.version)).toMatchObject({
+        analytics: false,
+        marketing: false,
+      });
+    } finally {
+      blocked.mockRestore();
       document.cookie = `${CONSENT_COOKIE}=; Path=/; Max-Age=0`;
     }
   });

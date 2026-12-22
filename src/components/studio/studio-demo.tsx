@@ -11,7 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { DemoOfferLink } from "./demo-offer-link";
 import { LashEye, LASH_MAPS, LOOK_NAMES, type LashStyle } from "./lash-eye";
 import styles from "./studio-demo.module.css";
 
@@ -138,7 +139,15 @@ function MiniMap({ look }: { look: LashStyle }) {
   );
 }
 
-export function StudioDemo({ onReplay }: { onReplay?: () => void }) {
+export function StudioDemo({
+  onReplay,
+  onFirstChoice,
+  onComplete,
+}: {
+  onReplay?: () => void;
+  onFirstChoice?: () => void;
+  onComplete?: () => void;
+}) {
   const [step, setStep] = useState(0);
   const [choice, setChoice] = useState<number | null>(null);
   const [mistakes, setMistakes] = useState(0);
@@ -305,6 +314,7 @@ export function StudioDemo({ onReplay }: { onReplay?: () => void }) {
                           if (i !== scene.solution)
                             setMistakes((count) => count + 1);
                           if (option.look) setAmount(100);
+                          if (step === 0 && choice === null) onFirstChoice?.();
                         }}
                       >
                         {/* Replay the animation without replacing the focused button. */}
@@ -355,7 +365,10 @@ export function StudioDemo({ onReplay }: { onReplay?: () => void }) {
               <Button
                 className="mt-auto w-full"
                 disabled={!correct}
-                onClick={() => showScene(step + 1)}
+                onClick={() => {
+                  showScene(step + 1);
+                  if (step + 1 === scenes.length) onComplete?.();
+                }}
               >
                 {scene.next}
                 <ArrowRight size={17} aria-hidden="true" />
@@ -392,9 +405,7 @@ export function StudioDemo({ onReplay }: { onReplay?: () => void }) {
                 die echten Naturwimpern ab und übst die Handgriffe praktisch.
               </p>
               <div className={styles.actions}>
-                <ButtonLink href="/weiterbildung#buchen">
-                  Zum Kurs <ArrowRight size={17} aria-hidden="true" />
-                </ButtonLink>
+                <DemoOfferLink demo={onComplete ? "mia" : undefined} />
                 <Button variant="ghost" onClick={() => showScene(0)}>
                   <RotateCcw size={15} aria-hidden="true" /> Fall wiederholen
                 </Button>
