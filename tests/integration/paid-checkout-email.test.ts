@@ -259,6 +259,12 @@ describe("Payment-first checkout and activation email", () => {
       expect(message.cc).toBeUndefined();
       expect(message.text).toContain(orderId);
       expect(message.html).toContain(orderId);
+      for (const content of [message.text, message.html]) {
+        expect(content).toContain(
+          "https://example.org/passwort-vergessen?reason=setup",
+        );
+        expect(content).not.toContain("token_hash=");
+      }
       expect(message.text).not.toContain(bcc);
       expect(message.html).not.toContain(bcc);
       expect(options.idempotencyKey).toBe(eventKey);

@@ -20,8 +20,7 @@ import {
   ArrowRight,
   Building2,
   Check,
-  CreditCard,
-  FileCheck2,
+  Pencil,
   LoaderCircle,
   LockKeyhole,
   ShieldCheck,
@@ -29,10 +28,18 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { Checkbox, Field, SelectField } from "@/components/forms/field";
+import { Checkbox, Field } from "@/components/forms/field";
 import { Button, buttonStyles } from "@/components/ui/button";
 import { COURSE_ACCESS_LABEL } from "@/data/access-policy";
 import { EARLY_ACCESS_ACCEPTANCE_TEXT } from "@/data/checkout-legal";
@@ -45,7 +52,6 @@ import {
 } from "@/lib/client/funnel";
 import { trackGoogleAdsBeginCheckout } from "@/lib/client/google-ads";
 import { formatPrice } from "@/lib/utils";
-import { checkoutPasswordSchema } from "@/lib/validation/checkout";
 import { readConversionValue } from "./conversion-value";
 
 type PublicProduct = {
@@ -146,29 +152,30 @@ function parseCheckoutTotals(value: unknown): CheckoutTotals | null {
   };
 }
 
-const accountSchema = z
-  .object({
-    firstName: z
-      .string()
-      .trim()
-      .min(2, "Bitte gib deinen Vornamen ein.")
-      .max(80),
-    lastName: z
-      .string()
-      .trim()
-      .min(2, "Bitte gib deinen Nachnamen ein.")
-      .max(80),
-    email: z.email("Bitte gib eine gültige E-Mail-Adresse ein."),
-    password: checkoutPasswordSchema,
-    passwordConfirmation: z.string(),
-  })
-  .refine((values) => values.password === values.passwordConfirmation, {
-    path: ["passwordConfirmation"],
-    message: "Die Passwörter stimmen nicht überein.",
-  });
+const accountSchema = z.object({
+  firstName: z
+    .string()
+    .trim()
+    .min(2, "Bitte gib deinen Vornamen ein.")
+    .max(80, "Bitte verwende höchstens 80 Zeichen."),
+  lastName: z
+    .string()
+    .trim()
+    .min(2, "Bitte gib deinen Nachnamen ein.")
+    .max(80, "Bitte verwende höchstens 80 Zeichen."),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(
+      z
+        .email("Bitte prüfe deine E-Mail-Adresse.")
+        .max(254, "Diese E-Mail-Adresse ist zu lang."),
+    ),
+});
 
 const loginSchema = z.object({
-  email: z.email("Bitte gib eine gültige E-Mail-Adresse ein."),
+  email: accountSchema.shape.email,
   password: z.string().min(1, "Bitte gib dein Passwort ein."),
 });
 
@@ -193,12 +200,8 @@ const billingSchema = z
     postalCode: z
       .string()
       .trim()
-      .min(3, "Bitte gib die Postleitzahl ein.")
-      .max(20),
+      .regex(/^\d{5}$/, "Bitte gib die fünfstellige Postleitzahl ein."),
     city: z.string().trim().min(2, "Bitte gib den Ort ein.").max(100),
-    // `country` is intentionally unmounted for business purchases. Keep a
-    // canonical form default so `shouldUnregister` cannot make the resolver
-    // reject an otherwise complete company address.
     country: z
       .string()
       .trim()
@@ -251,7 +254,7 @@ const billingSchema = z
           message: "Bitte gib Straße und Hausnummer der Rechnungsadresse ein.",
         });
       }
-      if (!values.billingPostalCode || values.billingPostalCode.length < 2) {
+      if (!/^\d{5}$/.test(values.billingPostalCode ?? "")) {
         context.addIssue({
           code: "custom",
           path: ["billingPostalCode"],
@@ -393,16 +396,6 @@ function reportCheckoutClientError(input: {
   }).catch(() => undefined);
 }
 
-const countries = [["DE", "Deutschland"]] as const;
-
-function CountryOptions() {
-  return countries.map(([value, label]) => (
-    <option key={value} value={value}>
-      {label}
-    </option>
-  ));
-}
-
 function getBillingAddress(billing: BillingValues) {
   const usesDifferentAddress =
     billing.billingType === "business" && billing.differentBillingAddress;
@@ -440,49 +433,48 @@ function StepIndicator({
   navigating: boolean;
 }) {
   const steps = [
-    { label: "Teilnehmerdaten", icon: UserRound },
-    { label: "Rechnungsdaten", icon: FileCheck2 },
-    { label: "Sicher bezahlen", icon: CreditCard },
+    { label: "Teilnehmerdaten", short: "Kontakt" },
+    { label: "Rechnungsdaten", short: "Adresse" },
+    { label: "Sicher bezahlen", short: "Zahlung" },
   ];
   return (
-    <ol className="grid min-w-0 grid-cols-3 gap-2" aria-label="Bestellschritte">
-      {steps.map(({ label, icon: Icon }, index) => {
+    <ol className="flex items-center" aria-label="Bestellschritte">
+      {steps.map(({ label, short }, index) => {
         const position = index + 1;
-        const active = step >= position;
+        const done = step > position;
         return (
-          <li key={label} className="relative min-w-0 text-center">
+          <li
+            key={label}
+            className={index === 0 ? "" : "flex flex-1 items-center"}
+          >
             {index > 0 && (
               <span
-                className={`absolute top-5 right-1/2 h-px w-full ${step > index ? "bg-gold" : "bg-line"}`}
+                className={`mx-1.5 h-px flex-1 sm:mx-4 ${step >= position ? "bg-gold" : "bg-line"}`}
                 aria-hidden="true"
               />
             )}
             <button
               type="button"
-              className="group relative z-10 mx-auto block disabled:cursor-default"
-              disabled={position >= step || navigating}
+              className={`flex min-h-11 items-center gap-1.5 text-xs font-bold sm:gap-2.5 sm:text-sm ${step >= position ? "text-navy" : "text-muted"} ${done ? "cursor-pointer underline decoration-gold underline-offset-4" : ""}`}
+              disabled={!done || navigating}
               aria-current={position === step ? "step" : undefined}
               aria-label={
-                position < step
+                done
                   ? `Zurück zu ${label}`
-                  : `${label}, Schritt ${position}`
+                  : `${short}, Schritt ${position} von 3`
               }
               onClick={() => onNavigate(position)}
             >
               <span
-                className={`mx-auto grid size-10 place-items-center rounded-full border transition-transform ${active ? "border-navy bg-navy text-white" : "border-line bg-white text-muted"} ${position < step ? "group-hover:scale-105 group-focus-visible:ring-2 group-focus-visible:ring-gold group-focus-visible:ring-offset-2" : ""}`}
+                className={`grid size-6 shrink-0 place-items-center rounded-full text-xs sm:size-8 sm:text-sm ${done ? "bg-success/10 text-success" : position === step ? "bg-navy text-white" : "border border-line bg-ivory"}`}
               >
-                {step > position ? (
+                {done ? (
                   <Check className="size-4" aria-hidden="true" />
                 ) : (
-                  <Icon className="size-4" aria-hidden="true" />
+                  position
                 )}
               </span>
-              <span
-                className={`mt-2 block hyphens-auto text-[0.7rem] font-bold sm:text-xs ${active ? "text-navy" : "text-muted"} ${position < step ? "underline decoration-gold underline-offset-4" : ""}`}
-              >
-                {label}
-              </span>
+              {short}
             </button>
           </li>
         );
@@ -491,11 +483,44 @@ function StepIndicator({
   );
 }
 
+async function submitContact({ firstName, lastName, email }: AccountValues) {
+  const response = await fetch("/api/checkout/intent", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ firstName, lastName, email }),
+  }).catch(() => {
+    throw new Error(
+      "Prüfe deine Internetverbindung und versuche es noch einmal. Deine Angaben bleiben hier erhalten.",
+    );
+  });
+  const data = (await response.json().catch(() => ({}))) as {
+    ok?: boolean;
+    ready?: boolean;
+    error?: string;
+    message?: string;
+  };
+  if (!response.ok) {
+    const error = new Error(
+      data.message ??
+        "Wir konnten die Buchung gerade nicht starten. Bitte versuche es erneut.",
+    );
+    Object.assign(error, { code: data.error });
+    throw error;
+  }
+  if (data.ok !== true || data.ready === false)
+    throw new Error("Bitte prüfe deine Angaben und versuche es erneut.");
+  return true;
+}
+
 function AccountStep({
+  initialIdentity,
+  onSignedOut,
   onComplete,
   resumePayment,
   onResumePayment,
 }: {
+  initialIdentity: AccountValues | null;
+  onSignedOut: () => void;
   onComplete: (
     identity: { firstName: string; lastName: string; email: string },
     submitted: boolean,
@@ -517,12 +542,10 @@ function AccountStep({
   const createIntentInFlightRef = useRef(false);
   const accountForm = useForm<AccountValues>({
     resolver: zodResolver(accountSchema),
-    defaultValues: {
+    defaultValues: initialIdentity ?? {
       firstName: "",
       lastName: "",
       email: "",
-      password: "",
-      passwordConfirmation: "",
     },
   });
   const loginForm = useForm<LoginValues>({
@@ -530,38 +553,14 @@ function AccountStep({
     defaultValues: { email: "", password: "" },
   });
 
-  async function createIntent(values: {
-    firstName: string;
-    lastName: string;
-    email: string;
-    password?: string;
-  }) {
+  async function createIntent(values: AccountValues) {
     if (createIntentInFlightRef.current) {
       throw new Error("Der Checkout wird bereits vorbereitet.");
     }
     createIntentInFlightRef.current = true;
     setCreatingIntent(true);
     try {
-      const response = await fetch("/api/checkout/intent", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(values),
-      });
-      const data = (await response.json().catch(() => ({}))) as {
-        ok?: boolean;
-        ready?: boolean;
-        error?: string;
-        message?: string;
-      };
-      if (!response.ok) {
-        const error = new Error(
-          data.message ??
-            "Die sichere Checkout-Sitzung konnte nicht vorbereitet werden.",
-        );
-        Object.assign(error, { code: data.error });
-        throw error;
-      }
-      return data?.ok === true && data.ready !== false;
+      return await submitContact(values);
     } finally {
       createIntentInFlightRef.current = false;
       setCreatingIntent(false);
@@ -596,10 +595,15 @@ function AccountStep({
   useEffect(() => {
     let active = true;
     void (async () => {
-      const intentResponse = await fetch("/api/checkout/intent/status", {
+      const statusRequest = fetch("/api/checkout/intent/status", {
         cache: "no-store",
         signal: AbortSignal.timeout(15_000),
       });
+      // A new visitor needs both checks. Avoid a second round-trip delay.
+      const userRequest = resumePayment
+        ? null
+        : readAuthenticatedUser().catch(() => undefined);
+      const intentResponse = await statusRequest;
       const intentData = (await intentResponse.json().catch(() => ({}))) as {
         ready?: boolean;
         phase?: string;
@@ -659,7 +663,7 @@ function AccountStep({
         return;
       }
 
-      const currentUser = await readAuthenticatedUser();
+      const currentUser = await (userRequest ?? readAuthenticatedUser());
       if (active) {
         // A missing/expired intent is normal for a new visitor. A failed
         // status check must not turn a possible recovery into a new click.
@@ -688,22 +692,8 @@ function AccountStep({
   async function signup(values: AccountValues) {
     setMessage(null);
     try {
-      const accepted = await createIntent({
-        firstName: values.firstName,
-        lastName: values.lastName,
-        email: values.email,
-        password: values.password,
-      });
-      accountForm.resetField("password");
-      accountForm.resetField("passwordConfirmation");
-      onComplete(
-        {
-          firstName: values.firstName,
-          lastName: values.lastName,
-          email: values.email,
-        },
-        accepted,
-      );
+      const accepted = await createIntent(values);
+      onComplete(values, accepted);
     } catch (error) {
       if (
         error instanceof Error &&
@@ -711,8 +701,6 @@ function AccountStep({
         error.code === "checkout_login_required"
       ) {
         loginForm.setValue("email", values.email);
-        accountForm.resetField("password");
-        accountForm.resetField("passwordConfirmation");
         setMode("login");
       }
       if (
@@ -767,7 +755,8 @@ function AccountStep({
       }
       setAuthenticatedUser(null);
       setMode("signup");
-      accountForm.reset();
+      onSignedOut();
+      accountForm.reset({ firstName: "", lastName: "", email: "" });
       loginForm.reset();
     } catch {
       setMessage(
@@ -780,6 +769,14 @@ function AccountStep({
 
   async function login(values: LoginValues) {
     setMessage(null);
+    try {
+      await signInAndContinue(values);
+    } catch {
+      setMessage("Die Anmeldung wurde unterbrochen. Bitte versuche es erneut.");
+    }
+  }
+
+  async function signInAndContinue(values: LoginValues) {
     const response = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -879,10 +876,6 @@ function AccountStep({
               </p>
             </div>
           </div>
-          <p className="mt-4 text-sm leading-6 text-muted">
-            Eine Buchung kann aus Sicherheitsgründen nur mit der E-Mail-Adresse
-            des angemeldeten Kontos abgeschlossen werden.
-          </p>
         </div>
 
         {!canContinue && (
@@ -908,7 +901,7 @@ function AccountStep({
             <Button
               type="button"
               size="lg"
-              disabled={creatingIntent}
+              disabled={creatingIntent || loggingOut}
               onClick={() => void continueWithAuthenticatedUser()}
             >
               Mit diesem Konto fortfahren
@@ -938,46 +931,20 @@ function AccountStep({
 
   return (
     <div>
-      <div
-        className="mb-7 grid grid-cols-2 rounded-xl bg-beige/45 p-1"
-        role="tablist"
-        aria-label="Konto wählen"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "signup"}
-          className={`min-h-11 rounded-lg px-3 text-sm font-bold ${mode === "signup" ? "bg-white text-navy shadow-sm" : "text-muted"}`}
-          onClick={() => {
-            setMode("signup");
-            setMessage(null);
-          }}
-        >
-          Neue Buchung
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "login"}
-          className={`min-h-11 rounded-lg px-3 text-sm font-bold ${mode === "login" ? "bg-white text-navy shadow-sm" : "text-muted"}`}
-          onClick={() => {
-            setMode("login");
-            setMessage(null);
-          }}
-        >
-          Ich habe ein Konto
-        </button>
-      </div>
-
       {mode === "signup" ? (
         <form
+          key="signup"
           onSubmit={(event) => void accountForm.handleSubmit(signup)(event)}
-          className="space-y-5"
+          className="space-y-4 sm:space-y-5"
           noValidate
         >
-          <div className="grid gap-5 sm:grid-cols-2">
+          <p className="text-sm leading-5 text-muted">
+            Gib deinen Namen so ein, wie er auf dem Zertifikat stehen soll.
+          </p>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <Field
               label="Vorname"
+              enterKeyHint="next"
               autoComplete="given-name"
               required
               error={accountForm.formState.errors.firstName?.message}
@@ -985,6 +952,7 @@ function AccountStep({
             />
             <Field
               label="Nachname"
+              enterKeyHint="next"
               autoComplete="family-name"
               required
               error={accountForm.formState.errors.lastName?.message}
@@ -996,34 +964,13 @@ function AccountStep({
             type="email"
             autoComplete="email"
             required
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="next"
+            hint="Hierhin senden wir deine Bestätigung. Dein Passwort kannst du nach der Zahlung festlegen."
             error={accountForm.formState.errors.email?.message}
             {...accountForm.register("email")}
           />
-          <div className="grid gap-5 sm:grid-cols-2">
-            <Field
-              label="Passwort festlegen"
-              type="password"
-              autoComplete="new-password"
-              required
-              hint="Mindestens 12 Zeichen mit Groß-/Kleinbuchstabe, Zahl und Sonderzeichen."
-              error={accountForm.formState.errors.password?.message}
-              {...accountForm.register("password")}
-            />
-            <Field
-              label="Passwort wiederholen"
-              type="password"
-              autoComplete="new-password"
-              required
-              error={accountForm.formState.errors.passwordConfirmation?.message}
-              {...accountForm.register("passwordConfirmation")}
-            />
-          </div>
-          <p className="rounded-xl border border-line bg-ivory/60 p-4 text-sm leading-6 text-muted">
-            Vor der Zahlung wird noch kein Konto erstellt. Nach bestätigter
-            Zahlung richten wir deinen Teilnehmerzugang automatisch ein und
-            melden dich sicher an. Prüfe deine E-Mail-Adresse bitte sorgfältig,
-            da keine zusätzliche Bestätigungs-E-Mail erforderlich ist.
-          </p>
           {message && (
             <p
               className="rounded-xl border border-danger/20 bg-danger/5 p-4 text-sm leading-6 text-danger"
@@ -1037,6 +984,7 @@ function AccountStep({
             size="lg"
             className="w-full"
             disabled={accountForm.formState.isSubmitting}
+            aria-busy={accountForm.formState.isSubmitting}
           >
             {accountForm.formState.isSubmitting ? (
               <LoaderCircle
@@ -1045,7 +993,7 @@ function AccountStep({
               />
             ) : (
               <>
-                Weiter zu den Rechnungsdaten{" "}
+                Weiter zur Adresse
                 <ArrowRight className="size-5" aria-hidden="true" />
               </>
             )}
@@ -1053,6 +1001,7 @@ function AccountStep({
         </form>
       ) : (
         <form
+          key="login"
           onSubmit={(event) => void loginForm.handleSubmit(login)(event)}
           className="space-y-5"
           noValidate
@@ -1078,7 +1027,7 @@ function AccountStep({
               href="/passwort-vergessen"
               className="text-sm font-bold text-navy underline decoration-gold underline-offset-4"
             >
-              Passwort vergessen?
+              Passwort vergessen oder noch keins?
             </Link>
           </div>
           {message && (
@@ -1101,22 +1050,52 @@ function AccountStep({
                 aria-hidden="true"
               />
             )}
-            Sicher anmelden und fortfahren
+            Sicher anmelden
           </Button>
         </form>
       )}
+      <div className="mt-4 text-center text-sm text-muted">
+        {mode === "signup" ? "Schon ein Konto? " : "Doch kein Konto? "}
+        <button
+          type="button"
+          className="min-h-11 cursor-pointer font-bold text-navy underline decoration-gold underline-offset-4"
+          disabled={
+            creatingIntent ||
+            accountForm.formState.isSubmitting ||
+            loginForm.formState.isSubmitting
+          }
+          onClick={() => {
+            if (mode === "signup") {
+              loginForm.reset({
+                email: accountForm.getValues("email"),
+                password: "",
+              });
+              setMode("login");
+            } else {
+              accountForm.setValue("email", loginForm.getValues("email"));
+              loginForm.reset();
+              setMode("signup");
+            }
+            setMessage(null);
+          }}
+        >
+          {mode === "signup" ? "Anmelden" : "Neu buchen"}
+        </button>
+      </div>
     </div>
   );
 }
 
 function BillingStep({
   identity,
+  readDraft,
   initialValues,
   onBack,
   onComplete,
 }: {
   identity: { firstName: string; lastName: string; email: string };
-  initialValues: BillingValues | null;
+  readDraft: Ref<() => BillingFormValues>;
+  initialValues: BillingFormValues | null;
   onBack: () => void;
   onComplete: (values: BillingValues) => void;
 }) {
@@ -1143,14 +1122,18 @@ function BillingStep({
       taxId: "",
     },
   });
+  const { getValues } = form;
+  useImperativeHandle(readDraft, () => () => getValues(), [getValues]);
+  const [editName, setEditName] = useState(false);
+  const [firstName, lastName] = useWatch({
+    control: form.control,
+    name: ["firstName", "lastName"],
+  });
   const billingType = useWatch({ control: form.control, name: "billingType" });
   const differentBillingAddress = useWatch({
     control: form.control,
     name: "differentBillingAddress",
   });
-  const differentBillingAddressRegistration = form.register(
-    "differentBillingAddress",
-  );
   function complete(values: BillingValues) {
     onComplete({
       ...values,
@@ -1162,19 +1145,19 @@ function BillingStep({
   }
   return (
     <form
-      onSubmit={form.handleSubmit(complete)}
-      className="space-y-6"
+      onSubmit={form.handleSubmit(complete, (errors) => {
+        if (errors.firstName || errors.lastName) setEditName(true);
+      })}
+      className="space-y-4 sm:space-y-5"
       noValidate
     >
       <fieldset>
-        <legend className="mb-3 text-sm font-bold text-navy">
-          Du buchst als
-        </legend>
-        <div className="grid grid-cols-2 gap-3">
+        <legend className="sr-only">Rechnung für</legend>
+        <div className="grid grid-cols-2 gap-2 sm:gap-3">
           {(["private", "business"] as const).map((type) => (
             <label
               key={type}
-              className={`flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border p-4 text-sm font-bold ${billingType === type ? "border-navy bg-navy/5 text-navy" : "border-line bg-white text-muted"}`}
+              className={`flex min-h-12 cursor-pointer items-center justify-center gap-1.5 rounded-xl border p-2 text-xs font-bold sm:gap-3 sm:p-3 sm:text-sm ${billingType === type ? "border-navy bg-navy/5 text-navy" : "border-line bg-white text-muted"}`}
             >
               <input
                 type="radio"
@@ -1183,11 +1166,17 @@ function BillingStep({
                 {...form.register("billingType")}
               />
               {type === "private" ? (
-                <UserRound className="size-5" aria-hidden="true" />
+                <UserRound
+                  className="hidden size-5 sm:block"
+                  aria-hidden="true"
+                />
               ) : (
-                <Building2 className="size-5" aria-hidden="true" />
+                <Building2
+                  className="hidden size-5 sm:block"
+                  aria-hidden="true"
+                />
               )}
-              {type === "private" ? "Privatperson" : "Unternehmen"}
+              {type === "private" ? "Privat" : "Unternehmen"}
             </label>
           ))}
         </div>
@@ -1217,19 +1206,34 @@ function BillingStep({
               error={form.formState.errors.contactPerson?.message}
               {...form.register("contactPerson")}
             />
-            <SelectField
-              label="Unternehmensland"
-              autoComplete="country"
-              required
-              error={form.formState.errors.companyCountry?.message}
+            <input
+              type="hidden"
+              value="DE"
               {...form.register("companyCountry")}
-            >
-              <CountryOptions />
-            </SelectField>
+            />
           </div>
         </div>
       )}
-      <div className="grid gap-5 sm:grid-cols-2">
+      {!editName && (
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-ivory px-4 py-2 text-sm text-navy">
+          <div className="min-w-0">
+            <p className="font-bold wrap-anywhere">
+              {firstName} {lastName}
+            </p>
+            <p className="text-xs text-muted wrap-anywhere">{identity.email}</p>
+          </div>
+          <button
+            type="button"
+            className="flex min-h-11 shrink-0 items-center gap-1.5 font-bold underline decoration-gold underline-offset-4"
+            onClick={() => setEditName(true)}
+            aria-label="Rechnungsnamen ändern"
+          >
+            <Pencil aria-hidden="true" className="size-3.5" />
+            Name ändern
+          </button>
+        </div>
+      )}
+      <div className={editName ? "grid grid-cols-2 gap-3 sm:gap-4" : "hidden"}>
         <Field
           label="Vorname"
           autoComplete="given-name"
@@ -1246,10 +1250,11 @@ function BillingStep({
         />
       </div>
       <div>
-        <p className="mb-4 text-sm font-bold text-navy">
+        <p className="mb-3 text-sm font-bold text-navy">
           {billingType === "business"
             ? "Unternehmensanschrift"
-            : "Rechnungsanschrift"}
+            : "Rechnungsanschrift"}{" "}
+          <span className="font-normal text-muted">· Deutschland</span>
         </p>
         <div className="space-y-5">
           <Field
@@ -1259,9 +1264,11 @@ function BillingStep({
             error={form.formState.errors.street?.message}
             {...form.register("street")}
           />
-          <div className="grid gap-5 sm:grid-cols-[0.7fr_1.3fr]">
+          <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.3fr)] gap-3 sm:gap-4">
             <Field
               label="Postleitzahl"
+              inputMode="numeric"
+              maxLength={5}
               autoComplete="postal-code"
               required
               error={form.formState.errors.postalCode?.message}
@@ -1275,27 +1282,14 @@ function BillingStep({
               {...form.register("city")}
             />
           </div>
-          {billingType === "private" && (
-            <SelectField
-              label="Land"
-              autoComplete="country"
-              required
-              error={form.formState.errors.country?.message}
-              {...form.register("country")}
-            >
-              <CountryOptions />
-            </SelectField>
-          )}
+          <input type="hidden" value="DE" {...form.register("country")} />
         </div>
       </div>
       {billingType === "business" && (
         <>
           <Checkbox
             id="different-billing-address"
-            name={differentBillingAddressRegistration.name}
-            onBlur={differentBillingAddressRegistration.onBlur}
-            checked={differentBillingAddress ?? false}
-            onChange={differentBillingAddressRegistration.onChange}
+            {...form.register("differentBillingAddress")}
             label="Die Rechnungsadresse weicht von der Unternehmensanschrift ab."
           />
           {differentBillingAddress && (
@@ -1310,9 +1304,11 @@ function BillingStep({
                 error={form.formState.errors.billingStreet?.message}
                 {...form.register("billingStreet")}
               />
-              <div className="grid gap-5 sm:grid-cols-[0.7fr_1.3fr]">
+              <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.3fr)] gap-3 sm:gap-4">
                 <Field
                   label="Postleitzahl"
+                  inputMode="numeric"
+                  maxLength={5}
                   autoComplete="billing postal-code"
                   required
                   error={form.formState.errors.billingPostalCode?.message}
@@ -1326,15 +1322,12 @@ function BillingStep({
                   {...form.register("billingCity")}
                 />
               </div>
-              <SelectField
-                label="Rechnungsland"
-                autoComplete="billing country"
-                required
-                error={form.formState.errors.billingCountry?.message}
+              <input
+                type="hidden"
+                value="DE"
                 {...form.register("billingCountry")}
-              >
-                <CountryOptions />
-              </SelectField>
+              />
+              <p className="text-sm text-muted">Rechnungsland · Deutschland</p>
             </fieldset>
           )}
           <Field
@@ -1357,6 +1350,45 @@ function BillingStep({
         </Button>
       </div>
     </form>
+  );
+}
+
+function PaymentCourse({ product }: { product: PublicProduct }) {
+  return (
+    <div className="space-y-1">
+      <p className="text-sm leading-5 font-bold text-navy [overflow-wrap:anywhere]">
+        {product.name || COURSE.productName}
+      </p>
+      <p className="text-sm leading-5 text-muted">
+        7 Lernvideos, 28 Praxisaufgaben und 7 Tests. Nach Bestehen erhältst du
+        dein Zertifikat.
+      </p>
+      <p className="flex items-center gap-1.5 text-sm font-semibold text-success">
+        <Check className="size-4 shrink-0" aria-hidden="true" />
+        {COURSE_ACCESS_LABEL}
+      </p>
+    </div>
+  );
+}
+
+function CancelPaymentButton({
+  onCancel,
+  cancelling,
+  disabled,
+}: {
+  onCancel: () => void;
+  cancelling: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className="mx-auto block min-h-11 px-3 text-sm font-bold text-muted underline underline-offset-4 hover:text-navy disabled:cursor-not-allowed disabled:opacity-50"
+      onClick={onCancel}
+      disabled={disabled || cancelling}
+    >
+      {cancelling ? "Buchung wird beendet …" : "Buchung abbrechen"}
+    </button>
   );
 }
 
@@ -1405,9 +1437,15 @@ function PaymentPanel({
 
   if (result.type === "loading")
     return (
-      <div className="grid min-h-56 place-items-center" role="status">
-        <LoaderCircle className="size-7 animate-spin text-gold" />
-        <span className="sr-only">Zahlungsformular wird geladen</span>
+      <div
+        className="flex min-h-32 items-center justify-center gap-3 text-sm font-semibold text-navy"
+        role="status"
+      >
+        <LoaderCircle
+          className="size-5 animate-spin text-gold"
+          aria-hidden="true"
+        />
+        Zahlungsarten werden geladen …
       </div>
     );
   if (providerLoadFailed || failedPaymentSessionId === sessionId)
@@ -1423,9 +1461,7 @@ function PaymentPanel({
               Die Zahlungsmethoden wurden kurz unterbrochen
             </p>
             <p className="mt-1 text-sm leading-6 text-muted">
-              Stripe konnte einen benötigten Bestandteil nicht laden. Lade das
-              Zahlungsformular neu; deine Angaben und diese sichere
-              Checkout-Sitzung bleiben erhalten.
+              Lade das Zahlungsformular neu. Deine Angaben bleiben erhalten.
             </p>
           </div>
         </div>
@@ -1435,14 +1471,7 @@ function PaymentPanel({
         >
           Zahlungsmethoden neu laden
         </a>
-        <button
-          type="button"
-          className="mx-auto block text-sm font-bold text-muted underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50"
-          onClick={onCancel}
-          disabled={cancelling}
-        >
-          {cancelling ? "Checkout wird beendet …" : "Checkout abbrechen"}
-        </button>
+        <CancelPaymentButton onCancel={onCancel} cancelling={cancelling} />
       </div>
     );
   const { checkout } = result;
@@ -1500,7 +1529,7 @@ function PaymentPanel({
       if (!checkoutAmountsMatch(addressUpdate.session, totals)) {
         trackEvent("checkout_payment_error");
         onError(
-          "Stripe hat den verbindlichen Gesamtbetrag nach der Adressprüfung verändert. Bitte beende diesen Checkout und öffne die Zahlung erneut.",
+          "Der Gesamtbetrag hat sich nach der Adressprüfung geändert. Bitte brich die Buchung ab und starte sie neu.",
         );
         return;
       }
@@ -1523,8 +1552,8 @@ function PaymentPanel({
         trackEvent("checkout_payment_error");
         onError(
           validation.session.canConfirm
-            ? "Stripe hat den verbindlichen Gesamtbetrag während der Zahlungsprüfung verändert. Bitte öffne die sichere Zahlung erneut."
-            : "Bitte vervollständige und prüfe deine Zahlungsdaten, bevor du die Bestellung absendest.",
+            ? "Der Gesamtbetrag hat sich geändert. Bitte brich die Buchung ab und starte sie neu."
+            : "Bitte prüfe deine Zahlungsdaten und ergänze fehlende Angaben.",
         );
         return;
       }
@@ -1581,17 +1610,17 @@ function PaymentPanel({
         authoritativeStatus.paymentStatus === "unpaid"
       ) {
         onError(
-          "Stripe hat keine Belastung bestätigt. Das Zahlungsfeld wurde im Browser unterbrochen. Prüfe bitte die Daten deiner gewählten Zahlungsart; anschließend kannst du dieselbe Zahlung erneut versuchen.",
+          "Stripe hat keine Belastung bestätigt. Prüfe deine Zahlungsdaten und versuche es erneut.",
         );
         return;
       } else if (authoritativeStatus?.sessionStatus === "expired") {
         onError(
-          "Stripe hat keine Belastung bestätigt und die Zahlungssitzung ist inzwischen abgelaufen. Bitte beende diesen Checkout und starte ihn anschließend neu.",
+          "Die Sitzung ist abgelaufen. Stripe hat keine Belastung bestätigt. Bitte brich die Buchung ab und starte sie neu.",
         );
         return;
       } else {
         onError(
-          "Der Zahlungsstatus konnte nach der Browserunterbrechung nicht sicher geprüft werden. Bitte starte keine zweite Buchung. Prüfe deine Internetverbindung und versuche dieselbe Zahlung nach einem kurzen Moment erneut.",
+          "Wir konnten den Zahlungsstatus nicht prüfen. Bitte starte keine zweite Buchung. Prüfe deine Verbindung und versuche dieselbe Zahlung gleich noch einmal.",
         );
         return;
       }
@@ -1609,19 +1638,107 @@ function PaymentPanel({
   }
 
   return (
-    <div ref={activePanel} className="space-y-5">
+    <div ref={activePanel} className="min-w-0 space-y-5">
+      {totals.discount > 0 ? (
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-xl bg-success/5 p-3 text-sm font-bold text-success [overflow-wrap:anywhere]"
+        >
+          <Check className="size-5 shrink-0" aria-hidden="true" />
+          <span>
+            {appliedPromotion
+              ? `Code „${appliedPromotion.code}“ ist aktiv`
+              : "Rabattcode ist aktiv"}
+            {appliedPromotion?.percentOff != null
+              ? ` · ${appliedPromotion.percentOff} % Rabatt`
+              : ""}
+          </span>
+        </p>
+      ) : (
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void applyPromotion();
+          }}
+        >
+          <label
+            htmlFor="promotion-code-payment"
+            className="block text-sm font-bold text-navy"
+          >
+            Rabattcode{" "}
+            <span aria-hidden="true" className="font-normal text-muted">
+              (optional)
+            </span>
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="promotion-code-payment"
+              value={promotionCode}
+              onChange={(event) => {
+                setPromotionCode(
+                  event.target.value.replace(/[^A-Za-z0-9-]/g, ""),
+                );
+                onError("");
+              }}
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              maxLength={100}
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 py-2 text-base text-ink shadow-sm transition placeholder:text-muted/65 hover:border-navy/35 focus:border-gold focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={applyingPromotion || processing || cancelling}
+            />
+            <Button
+              type="submit"
+              variant="secondary"
+              size="sm"
+              className="min-h-11 shrink-0 px-3 sm:px-5"
+              disabled={
+                !promotionCode.trim() ||
+                applyingPromotion ||
+                processing ||
+                cancelling
+              }
+            >
+              {applyingPromotion ? "Wird geprüft …" : "Code anwenden"}
+            </Button>
+          </div>
+        </form>
+      )}
+      <section aria-labelledby="payment-method-heading" className="space-y-3">
+        <h3 id="payment-method-heading" className="font-bold text-navy">
+          Zahlungsart wählen
+        </h3>
+        <PaymentElement
+          options={checkoutPaymentElementOptions}
+          onReady={() => {
+            setFailedPaymentSessionId(null);
+            if (activePanel.current?.isConnected) onPaymentReady();
+          }}
+          onLoadError={() => {
+            trackEvent("checkout_payment_methods_load_error");
+            setFailedPaymentSessionId(sessionId);
+          }}
+        />
+        <p className="flex items-start gap-2 text-xs leading-5 text-muted">
+          <ShieldCheck
+            className="mt-0.5 size-4 shrink-0 text-success"
+            aria-hidden="true"
+          />
+          Stripe verarbeitet deine Zahlungsdaten verschlüsselt. Wir speichern
+          sie nicht auf unserem Server.
+        </p>
+      </section>
       <section
-        className="rounded-xl border border-navy/15 bg-ivory/60 p-4"
+        className="rounded-xl border border-line bg-ivory/60 p-4"
         aria-labelledby="binding-order-total"
         aria-live="polite"
       >
-        <h3 id="binding-order-total" className="text-sm font-bold text-navy">
-          Verbindliche Bestellübersicht
+        <h3 id="binding-order-total" className="mb-2 font-bold text-navy">
+          Deine Bestellung
         </h3>
-        <p className="mt-1 text-xs leading-5 text-muted">
-          {product.name || COURSE.productName}
-        </p>
-        <dl className="mt-3 space-y-2 text-sm">
+        <PaymentCourse product={product} />
+        <dl className="mt-3 space-y-1.5 border-t border-line pt-3 text-sm tabular-nums [&_dd]:shrink-0 [&_dd]:text-right">
           <div className="flex justify-between gap-4">
             <dt className="text-muted">
               {totals.taxBehavior === "exclusive"
@@ -1634,7 +1751,7 @@ function PaymentPanel({
           </div>
           {totals.discount > 0 && (
             <div className="flex justify-between gap-4 text-success">
-              <dt>
+              <dt className="min-w-0 [overflow-wrap:anywhere]">
                 Rabatt
                 {appliedPromotion ? ` (${appliedPromotion.code})` : ""}
               </dt>
@@ -1653,108 +1770,33 @@ function PaymentPanel({
               {formatPrice(totals.tax, totals.currency)}
             </dd>
           </div>
-          <div className="flex justify-between gap-4 border-t border-line pt-2 text-base">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-line pt-2 text-base">
             <dt className="font-extrabold text-navy">Gesamtbetrag</dt>
-            <dd className="font-extrabold text-navy">
+            <dd className="text-xl font-extrabold text-navy">
               {formatPrice(totals.total, totals.currency)}
             </dd>
           </div>
         </dl>
+        <p className="mt-1 text-sm text-muted">Einmalzahlung ohne Abo</p>
       </section>
-      <section
-        className="rounded-xl border border-line bg-white p-4"
-        aria-labelledby="promotion-code-heading"
-      >
-        <h3 id="promotion-code-heading" className="text-sm font-bold text-navy">
-          Rabattcode
-        </h3>
-        {totals.discount > 0 ? (
-          <div className="mt-3 rounded-xl border border-success/25 bg-success/5 p-3">
-            <p className="text-sm font-bold text-navy">
-              {appliedPromotion
-                ? `Code „${appliedPromotion.code}“ ist aktiv`
-                : "Rabattcode ist aktiv"}
-            </p>
-            <p className="mt-1 text-xs leading-5 text-muted">
-              Stripe hat den Rabatt geprüft. Du sparst{" "}
-              {formatPrice(totals.discount, totals.currency)}.
-              {appliedPromotion?.percentOff !== null &&
-              appliedPromotion?.percentOff !== undefined
-                ? ` Das entspricht ${appliedPromotion.percentOff} % Rabatt.`
-                : ""}
-            </p>
-          </div>
-        ) : (
-          <form
-            className="mt-3 space-y-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void applyPromotion();
-            }}
-          >
-            <label htmlFor="promotion-code-payment" className="sr-only">
-              Rabattcode
-            </label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                id="promotion-code-payment"
-                value={promotionCode}
-                onChange={(event) => {
-                  setPromotionCode(
-                    event.target.value.replace(/[^A-Za-z0-9-]/g, ""),
-                  );
-                  onError("");
-                }}
-                placeholder="Rabattcode eingeben"
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                maxLength={100}
-                className="min-h-12 min-w-0 flex-1 rounded-xl border border-line bg-white px-4 py-3 text-base text-ink shadow-sm transition placeholder:text-muted/65 hover:border-navy/35 focus:border-gold focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-                disabled={applyingPromotion || processing || cancelling}
-              />
-              <Button
-                type="submit"
-                variant="secondary"
-                disabled={
-                  !promotionCode.trim() ||
-                  applyingPromotion ||
-                  processing ||
-                  cancelling
-                }
-              >
-                {applyingPromotion ? (
-                  <LoaderCircle
-                    className="size-4 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                {applyingPromotion ? "Wird geprüft …" : "Code anwenden"}
-              </Button>
-            </div>
-            <p className="text-xs leading-5 text-muted">
-              Stripe prüft den Code und berechnet Rabatt, Umsatzsteuer und
-              Gesamtbetrag automatisch. Die Zahlungsmethoden werden danach mit
-              dem neuen Preis aktualisiert.
-            </p>
-          </form>
-        )}
-      </section>
-      <PaymentElement
-        options={checkoutPaymentElementOptions}
-        onReady={() => {
-          setFailedPaymentSessionId(null);
-          if (activePanel.current?.isConnected) onPaymentReady();
-        }}
-        onLoadError={() => {
-          trackEvent("checkout_payment_methods_load_error");
-          setFailedPaymentSessionId(sessionId);
-        }}
-      />
+      {!payableTotal ? (
+        <p role="alert" className="text-sm text-danger">
+          Der Gesamtbetrag ist ungültig. Bitte kontaktiere den{" "}
+          <Link className="font-bold underline" href="/kontakt">
+            Support
+          </Link>
+          .
+        </p>
+      ) : !checkout.canConfirm && !processing ? (
+        <p className="text-sm text-muted" role="status">
+          Wähle eine Zahlungsart und ergänze die fehlenden Angaben, um zu
+          bestellen.
+        </p>
+      ) : null}
       <Button
         type="button"
         size="lg"
-        className="w-full"
+        className="w-full px-2 text-sm min-[375px]:px-4 min-[375px]:text-base"
         onClick={() => void confirm()}
         disabled={
           processing ||
@@ -1767,28 +1809,23 @@ function PaymentPanel({
         {processing ? (
           <>
             <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
-            Zahlung wird sicher verarbeitet
+            Zahlung wird verarbeitet …
           </>
         ) : (
           <>
-            <LockKeyhole className="size-5" aria-hidden="true" />
+            <LockKeyhole
+              className="hidden size-5 shrink-0 min-[375px]:block"
+              aria-hidden="true"
+            />
             Zahlungspflichtig bestellen
           </>
         )}
       </Button>
-      <button
-        type="button"
-        className="mx-auto block text-sm font-bold text-muted underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50"
-        onClick={onCancel}
-        disabled={processing || applyingPromotion || cancelling}
-      >
-        {cancelling ? "Checkout wird beendet …" : "Checkout abbrechen"}
-      </button>
-      <p className="flex items-center justify-center gap-2 text-center text-xs leading-5 text-muted">
-        <ShieldCheck className="size-4 text-success" aria-hidden="true" />
-        Zahlungsdaten werden verschlüsselt von Stripe verarbeitet und nicht auf
-        unserem Server gespeichert.
-      </p>
+      <CancelPaymentButton
+        onCancel={onCancel}
+        cancelling={cancelling}
+        disabled={processing || applyingPromotion}
+      />
     </div>
   );
 }
@@ -1849,9 +1886,32 @@ function PaymentStep({
   const router = useRouter();
   const operationInFlightRef = useRef<PaymentOperation | null>(null);
   const resumeAttemptedRef = useRef(false);
+  const paymentArea = useRef<HTMLDivElement>(null);
+  const paymentError = useRef<HTMLDivElement>(null);
+  const sessionId = session?.sessionId;
   // The provider remounts on a promotion. Only the first ready event
   // matters, even when consent changes before the replacement loads.
   const paymentReady = useRef(false);
+
+  useEffect(() => {
+    // The opening button disappears together with the consent fields. Keep the
+    // new payment area in view even before the Stripe iframe has a height.
+    if (!sessionId) return;
+    paymentArea.current?.focus({ preventScroll: true });
+    paymentArea.current?.scrollIntoView?.({
+      block: "start",
+      behavior: "instant",
+    });
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!error) return;
+    paymentError.current?.focus({ preventScroll: true });
+    paymentError.current?.scrollIntoView?.({
+      block: "nearest",
+      behavior: "instant",
+    });
+  }, [error]);
 
   const startOperation = useCallback(
     (operation: PaymentOperation) => {
@@ -1912,7 +1972,10 @@ function PaymentStep({
           router.replace(data.redirectUrl);
           return false;
         }
-        if (data.error === "checkout_session_already_open") {
+        if (
+          data.error === "checkout_session_already_open" ||
+          data.error === "checkout_session_immutable"
+        ) {
           setRecoveryRequired(true);
         }
         if (
@@ -1933,11 +1996,12 @@ function PaymentStep({
             ),
           );
           setError(
-            `Die sichere Zahlung wird wiederhergestellt. Automatischer neuer Versuch in ${retryAfter} Sekunden …`,
+            `Wir laden die Zahlung in ${retryAfter} Sekunden automatisch neu …`,
           );
           await new Promise((resolve) =>
             window.setTimeout(resolve, retryAfter * 1000),
           );
+          setError("");
           continue;
         }
         if (
@@ -1986,8 +2050,8 @@ function PaymentStep({
     } catch {
       setError(
         requestedPromotionCode
-          ? "Der Rabattcode konnte wegen einer Netzwerkstörung nicht sicher mit Stripe synchronisiert werden. Bitte versuche es erneut."
-          : "Die sichere Zahlung konnte wegen einer Netzwerkstörung nicht geöffnet werden. Bitte versuche es erneut.",
+          ? "Wir konnten den Rabattcode nicht prüfen. Prüfe deine Verbindung und versuche es erneut."
+          : "Wir konnten die Zahlung nicht öffnen. Prüfe deine Verbindung und versuche es erneut.",
       );
       return false;
     } finally {
@@ -2000,6 +2064,12 @@ function PaymentStep({
   async function preparePayment() {
     if (!terms || !privacyNoticeAcknowledged || !earlyAccess) {
       setConsentErrors(true);
+      const missing = !terms
+        ? "terms"
+        : !privacyNoticeAcknowledged
+          ? "privacy-notice"
+          : "early-access";
+      document.getElementById(missing)?.focus();
       return;
     }
     await requestPaymentSession("preparing");
@@ -2047,7 +2117,7 @@ function PaymentStep({
         }
         setError(
           data.message ??
-            "Der Checkout konnte gerade nicht sicher beendet werden.",
+            "Die Buchung konnte nicht abgebrochen werden. Bitte versuche es erneut.",
         );
         return;
       }
@@ -2059,7 +2129,7 @@ function PaymentStep({
       );
     } catch {
       setError(
-        "Der Checkout konnte wegen einer Netzwerkstörung nicht sicher beendet werden. Bitte versuche es erneut.",
+        "Der Checkout ist noch offen. Prüfe deine Verbindung und versuche es erneut.",
       );
     } finally {
       setCancelling(false);
@@ -2127,13 +2197,13 @@ function PaymentStep({
           totals.automaticTaxStatus === "requires_location_inputs"
         ) {
           setError(
-            "Stripe konnte die Rechnungsadresse nicht für die Steuerberechnung übernehmen. Bitte brich diesen Checkout ab, prüfe deine Rechnungsadresse und starte die Zahlung erneut.",
+            "Stripe konnte die Steuer für diese Adresse nicht berechnen. Bitte brich die Buchung ab und prüfe beim Neustart deine Rechnungsadresse.",
           );
           return;
         }
         if (totals.automaticTaxStatus === "failed") {
           setError(
-            "Stripe konnte die Steuer derzeit nicht berechnen. Bitte brich diesen Checkout ab und versuche es anschließend erneut.",
+            "Stripe konnte die Steuer nicht berechnen. Bitte brich die Buchung ab und versuche es erneut.",
           );
           return;
         }
@@ -2143,7 +2213,7 @@ function PaymentStep({
 
       if (attempts >= 15) {
         setError(
-          "Die verbindliche Zahlungssumme konnte nicht bestätigt werden. Bitte brich diesen Checkout ab und starte die Zahlung erneut.",
+          "Der Gesamtbetrag wurde nicht bestätigt. Bitte brich die Buchung ab und starte sie neu.",
         );
         return;
       }
@@ -2157,81 +2227,42 @@ function PaymentStep({
     };
   }, [onSessionOpenChange, session]);
 
-  const effectiveProduct = session?.product ?? product;
-  const readySessionTotals =
-    session?.totals.status === "ready" ? session.totals : null;
-  const hasCheckoutDiscount = (readySessionTotals?.discount ?? 0) > 0;
-  const priceLabel =
-    hasCheckoutDiscount && readySessionTotals
-      ? formatPrice(readySessionTotals.total, readySessionTotals.currency)
-      : effectiveProduct.unitAmount !== null
-        ? formatPrice(effectiveProduct.unitAmount, effectiveProduct.currency)
-        : "Wird sicher aus Stripe geladen";
-
   return (
-    <div className="space-y-6">
-      <div className="rounded-2xl border border-line bg-ivory/60 p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-sm font-bold text-navy">
-              {effectiveProduct.name || COURSE.productName}
-            </p>
-            <p className="mt-1 text-xs text-muted">
-              Einmalzahlung · kein Abonnement
-            </p>
-          </div>
-          <div className="shrink-0 text-right">
-            {hasCheckoutDiscount && effectiveProduct.unitAmount !== null && (
-              <p className="text-xs font-semibold text-muted line-through">
-                {formatPrice(
-                  effectiveProduct.unitAmount,
-                  effectiveProduct.currency,
-                )}
-              </p>
-            )}
-            <p className="font-serif text-xl font-semibold text-navy">
-              {priceLabel}
-            </p>
-            {effectiveProduct.unitAmount !== null ? (
-              <p className="mt-1 text-xs font-semibold text-muted">
-                {hasCheckoutDiscount
-                  ? "mit Rabatt · inkl. MwSt."
-                  : effectiveProduct.taxBehavior === "inclusive"
-                    ? "inkl. MwSt."
-                    : effectiveProduct.taxBehavior === "exclusive"
-                      ? "zzgl. MwSt."
-                      : "Steuerangabe im Checkout"}
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <ul className="mt-4 grid gap-2 text-xs text-muted sm:grid-cols-2">
-          {[
-            "Sieben Lektionen",
-            "Geschützte Lernvideos",
-            "Sieben Wissenstests",
-            "Ergänzende Materialien",
-            "Persönlicher Teilnehmerbereich",
-            "Abschlusszertifikat nach Bestehen",
-            COURSE_ACCESS_LABEL,
-            "Rechnung im Portal",
-          ].map((item) => (
-            <li key={item} className="flex gap-2">
-              <Check
-                className="mt-0.5 size-3.5 shrink-0 text-success"
-                aria-hidden="true"
-              />
-              {item}
-            </li>
-          ))}
-        </ul>
-      </div>
-
+    <div
+      ref={paymentArea}
+      className="min-w-0 space-y-5 focus-visible:outline-none"
+      tabIndex={session ? -1 : undefined}
+      role={session ? "region" : undefined}
+      aria-label={session ? "Zahlung und Bestellübersicht" : undefined}
+    >
       {!session ? (
         <>
-          <div className="space-y-3">
+          <div className="rounded-xl border border-line bg-ivory/60 p-4">
+            <PaymentCourse product={product} />
+            <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-3 border-t border-line pt-3">
+              <p className="text-sm font-bold text-navy">
+                Einmalzahlung ohne Abo
+              </p>
+              {product.unitAmount !== null && (
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <p className="text-lg font-extrabold text-navy tabular-nums">
+                    {formatPrice(product.unitAmount, product.currency)}
+                  </p>
+                  <span className="text-xs text-muted">
+                    {product.taxBehavior === "inclusive"
+                      ? "inkl. MwSt."
+                      : product.taxBehavior === "exclusive"
+                        ? "zzgl. MwSt."
+                        : "Steuerangabe vor Bestellung"}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="space-y-2 [overflow-wrap:anywhere]">
             <Checkbox
               id="terms"
+              disabled={creating}
               aria-label="Ich akzeptiere die AGB."
               checked={terms}
               onChange={(event) => setTerms(event.target.checked)}
@@ -2256,6 +2287,7 @@ function PaymentStep({
             />
             <Checkbox
               id="privacy-notice"
+              disabled={creating}
               aria-label="Ich habe die Datenschutzerklärung zur Kenntnis genommen."
               checked={privacyNoticeAcknowledged}
               onChange={(event) =>
@@ -2282,6 +2314,7 @@ function PaymentStep({
             />
             <Checkbox
               id="early-access"
+              disabled={creating}
               checked={earlyAccess}
               onChange={(event) => setEarlyAccess(event.target.checked)}
               error={
@@ -2294,7 +2327,9 @@ function PaymentStep({
           </div>
           {error && (
             <div
-              className="rounded-xl bg-danger/5 p-4 text-sm text-danger"
+              ref={paymentError}
+              tabIndex={-1}
+              className="rounded-xl border border-danger/20 bg-danger/5 p-4 text-sm leading-6 text-danger"
               role="alert"
             >
               <p>{error}</p>
@@ -2304,45 +2339,54 @@ function PaymentStep({
                   className="mt-3 font-bold text-navy underline decoration-gold underline-offset-4"
                   onClick={onRestart}
                 >
-                  Früheren Checkout wiederherstellen
+                  Buchung neu beginnen
                 </button>
               )}
             </div>
           )}
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
+          <p className="text-sm leading-6 text-muted">
+            Nach dem Öffnen wählst du die Zahlungsart und kannst einen
+            Rabattcode einlösen. Erst danach bestellst du verbindlich.
+          </p>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
             <Button
               variant="ghost"
               size="lg"
               onClick={onBack}
               disabled={creating || cancelling}
             >
-              <ArrowLeft className="size-5" />
+              <ArrowLeft className="size-5" aria-hidden="true" />
               Zurück
             </Button>
             <Button
               size="lg"
+              className="px-3 sm:px-7"
               onClick={preparePayment}
+              aria-busy={creating}
               disabled={creating || !publishableKey}
             >
               {creating ? (
-                <LoaderCircle className="size-5 animate-spin" />
+                <LoaderCircle
+                  className="size-5 animate-spin"
+                  aria-hidden="true"
+                />
               ) : (
-                <LockKeyhole className="size-5" />
+                <LockKeyhole className="size-5" aria-hidden="true" />
               )}
-              Sichere Zahlung öffnen
+              {creating ? "Zahlung wird geöffnet …" : "Sichere Zahlung öffnen"}
             </Button>
           </div>
           {!publishableKey && (
             <p className="text-sm text-danger" role="alert">
-              Die Stripe-Publishable-Key-Konfiguration fehlt. Eine Zahlung ist
-              derzeit nicht möglich.
+              Die Zahlung ist gerade nicht verfügbar. Bitte versuche es später
+              erneut.
             </p>
           )}
         </>
       ) : session.totals.status !== "ready" ? (
         <div className="space-y-4">
           <div
-            className="grid min-h-56 place-items-center rounded-xl border border-line bg-white p-6 text-center"
+            className="grid min-h-32 place-items-center rounded-xl border border-line bg-white p-5 text-center"
             role="status"
           >
             <div>
@@ -2357,31 +2401,26 @@ function PaymentStep({
                   aria-hidden="true"
                 />
               )}
-              <p className="mt-3 text-sm font-bold text-navy">
-                {error
-                  ? "Die Steuerberechnung benötigt einen Neustart"
-                  : "Steuer und Gesamtbetrag werden verbindlich berechnet"}
-              </p>
               {error ? (
-                <p className="mt-2 text-sm leading-6 text-danger" role="alert">
+                <div
+                  ref={paymentError}
+                  tabIndex={-1}
+                  className="mt-2 text-sm leading-6 text-danger"
+                  role="alert"
+                >
                   {error}
-                </p>
+                </div>
               ) : (
-                <p className="mt-1 text-xs leading-5 text-muted">
-                  Die Zahlung kann erst nach Bestätigung der Stripe-Gesamtsumme
-                  abgeschlossen werden.
+                <p className="mt-3 text-sm font-bold text-navy">
+                  Stripe berechnet Steuer und Gesamtbetrag …
                 </p>
               )}
             </div>
           </div>
-          <button
-            type="button"
-            className="mx-auto block text-sm font-bold text-muted underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50"
-            onClick={() => void cancelPayment()}
-            disabled={cancelling}
-          >
-            {cancelling ? "Checkout wird beendet …" : "Checkout abbrechen"}
-          </button>
+          <CancelPaymentButton
+            onCancel={() => void cancelPayment()}
+            cancelling={cancelling}
+          />
         </div>
       ) : (
         <CheckoutElementsProvider
@@ -2390,12 +2429,14 @@ function PaymentStep({
           options={checkoutProviderOptions}
         >
           {error && (
-            <p
-              className="mb-4 rounded-xl bg-danger/5 p-4 text-sm text-danger"
+            <div
+              ref={paymentError}
+              tabIndex={-1}
+              className="mb-4 rounded-xl border border-danger/20 bg-danger/5 p-4 text-sm leading-6 text-danger"
               role="alert"
             >
               {error}
-            </p>
+            </div>
           )}
           <PaymentPanel
             sessionId={session.sessionId}
@@ -2433,12 +2474,26 @@ export function CheckoutFlow({
 }) {
   const [step, setStep] = useState(1);
   const activeFlow = useRef<HTMLDivElement>(null);
-  const [identity, setIdentity] = useState<{
-    firstName: string;
-    lastName: string;
-    email: string;
-  } | null>(null);
+  const stepTitle = useRef<HTMLHeadingElement>(null);
+  const lastStep = useRef(step);
+  useEffect(() => {
+    if (step === lastStep.current) return;
+    lastStep.current = step;
+    stepTitle.current?.focus({ preventScroll: true });
+    if (
+      activeFlow.current &&
+      activeFlow.current.getBoundingClientRect().top < 0
+    )
+      activeFlow.current.scrollIntoView?.({
+        block: "start",
+        behavior: "instant",
+      });
+  }, [step]);
+  const [identity, setIdentity] = useState<AccountValues | null>(null);
+  const readBillingDraft = useRef<() => BillingFormValues>(null);
+  const [draft, setDraft] = useState<BillingFormValues | null>(null);
   const [billing, setBilling] = useState<BillingValues | null>(null);
+  const [restoredPayment, setRestoredPayment] = useState(false);
   const paymentSessionOpenRef = useRef(false);
   const paymentOperationRef = useRef<PaymentOperation | null>(null);
   const navigationInFlightRef = useRef(false);
@@ -2460,9 +2515,11 @@ export function CheckoutFlow({
   );
 
   const resetLocalCheckout = useCallback(
-    (outcome?: "cancelled" | "expired") => {
-      setIdentity(null);
+    (outcome?: "cancelled" | "expired", editing = false) => {
+      if (!editing) setIdentity(null);
+      setDraft(editing ? (readBillingDraft.current?.() ?? billing) : null);
       setBilling(null);
+      setRestoredPayment(false);
       paymentSessionOpenRef.current = false;
       paymentOperationRef.current = null;
       setPaymentOperation(null);
@@ -2474,13 +2531,14 @@ export function CheckoutFlow({
         outcome ? `/checkout?payment=${outcome}` : "/checkout",
       );
     },
-    [],
+    [billing],
   );
 
   async function navigateToPreviousStep(targetStep: number) {
     if (navigationInFlightRef.current || paymentOperationRef.current) return;
     setNavigationError("");
     if (targetStep === 2 && step === 3 && !paymentSessionOpenRef.current) {
+      setRestoredPayment(false);
       setStep(2);
       return;
     }
@@ -2506,11 +2564,28 @@ export function CheckoutFlow({
       if (!response.ok && !alreadyClosed) {
         setNavigationError(
           data.message ??
-            "Die bisherigen Checkout-Daten konnten nicht sicher verworfen werden.",
+            "Deine Angaben konnten nicht zum Bearbeiten geöffnet werden. Bitte versuche es erneut.",
         );
         return;
       }
-      resetLocalCheckout();
+      if (targetStep === 2 && identity && response.ok) {
+        // The invoice on an open payment is immutable. Only after the server
+        // has closed it can the same participant edit a fresh invoice.
+        try {
+          await submitContact(identity);
+          paymentSessionOpenRef.current = false;
+          setRestoredPayment(false);
+          setStep(2);
+          window.history.replaceState(null, "", "/checkout");
+          return;
+        } catch {
+          resetLocalCheckout(undefined, true);
+          setNavigationError("Bitte bestätige deine Kontaktdaten noch einmal.");
+          return;
+        }
+      }
+      // Editing cancels the server binding. Retain the draft only in this tab.
+      resetLocalCheckout(undefined, true);
     } catch {
       setNavigationError(
         "Die Angaben konnten wegen einer Netzwerkstörung nicht zurückgesetzt werden.",
@@ -2553,7 +2628,7 @@ export function CheckoutFlow({
     );
   }
   return (
-    <div ref={activeFlow}>
+    <div ref={activeFlow} data-checkout-step={step}>
       <StepIndicator
         step={step}
         onNavigate={(targetStep) => void navigateToPreviousStep(targetStep)}
@@ -2567,28 +2642,54 @@ export function CheckoutFlow({
           {navigationError}
         </p>
       )}
-      <div className="mt-9 border-t border-line pt-8">
-        <div className="mb-7">
-          <p className="text-xs font-extrabold tracking-[0.15em] text-gold uppercase">
-            Schritt {step} von 3
-          </p>
-          <h2 className="mt-2 font-serif text-3xl font-semibold tracking-[-0.025em] text-navy">
-            {step === 1
-              ? "Teilnehmerdaten"
-              : step === 2
-                ? "Rechnungsdaten"
-                : "Sicher bezahlen"}
-          </h2>
-        </div>
+      {navigating && (
+        <p role="status" className="mt-3 text-sm text-muted">
+          Deine Angaben werden zum Bearbeiten geöffnet …
+        </p>
+      )}
+      <div
+        inert={navigating}
+        className="mt-4 border-t border-line pt-5 sm:mt-6 sm:pt-7"
+      >
+        <h2
+          ref={stepTitle}
+          tabIndex={-1}
+          className="mb-3 font-serif text-[1.65rem] font-semibold tracking-[-0.025em] text-navy outline-none sm:mb-4 sm:text-3xl"
+        >
+          {step === 1
+            ? "Wer nimmt teil?"
+            : step === 2
+              ? "Rechnungsdaten"
+              : "Sicher bezahlen"}
+        </h2>
         {step === 1 && (
           <AccountStep
+            initialIdentity={identity}
+            onSignedOut={() => {
+              setDraft(null);
+              setIdentity(null);
+            }}
             resumePayment={resumePayment}
             onResumePayment={(resumedIdentity, resumedBilling) => {
               setIdentity(resumedIdentity);
+              setRestoredPayment(true);
               setBilling(resumedBilling);
               setStep(3);
             }}
             onComplete={(value, submitted) => {
+              if (!submitted || identity?.email !== value.email) {
+                setDraft(null);
+              } else if (
+                draft &&
+                draft.firstName === identity.firstName &&
+                draft.lastName === identity.lastName
+              ) {
+                setDraft({
+                  ...draft,
+                  firstName: value.firstName,
+                  lastName: value.lastName,
+                });
+              }
               setIdentity(value);
               setStep(2);
               if (submitted && activeFlow.current?.isConnected) {
@@ -2601,7 +2702,8 @@ export function CheckoutFlow({
         {step === 2 && identity && (
           <BillingStep
             identity={identity}
-            initialValues={billing}
+            readDraft={readBillingDraft}
+            initialValues={billing ?? draft}
             onBack={() => void navigateToPreviousStep(1)}
             onComplete={(value) => {
               setBilling(value);
@@ -2623,7 +2725,7 @@ export function CheckoutFlow({
             onSessionOpenChange={handlePaymentSessionOpenChange}
             onOperationChange={handlePaymentOperationChange}
             onCancelled={resetLocalCheckout}
-            resumePayment={resumePayment}
+            resumePayment={restoredPayment}
           />
         )}
       </div>

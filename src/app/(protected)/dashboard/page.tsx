@@ -17,7 +17,9 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { buttonStyles } from "@/components/ui/button";
+import { WelcomePasswordLink } from "@/components/auth/password-link";
 import { lessonStep } from "@/components/course/lesson-step";
+import { requireUser } from "@/lib/server/auth";
 import styles from "@/components/dashboard/learner.module.css";
 function certificateStatusMessage(status: string | null) {
   switch (status) {
@@ -54,7 +56,11 @@ import {
   PageIntro,
 } from "@/components/dashboard/ui";
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ willkommen?: string | string[] }>;
+}) {
   const data = await loadDashboard();
   const started =
     data.completedCount > 0 ||
@@ -97,6 +103,11 @@ export default async function DashboardPage() {
     );
   }
 
+  const welcomeEmail =
+    !data.adminPreview && (await searchParams).willkommen === "1"
+      ? (await requireUser()).email
+      : null;
+
   return (
     <div className="mx-auto max-w-6xl">
       <header>
@@ -106,6 +117,8 @@ export default async function DashboardPage() {
           {firstNameSuffix}
         </h1>
       </header>
+
+      {welcomeEmail && <WelcomePasswordLink email={welcomeEmail} />}
 
       {data.adminPreview ? (
         <div className="mt-8">

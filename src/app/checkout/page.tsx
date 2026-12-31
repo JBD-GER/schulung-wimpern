@@ -1,5 +1,14 @@
 import type { Metadata } from "next";
-import { AlertCircle, Check, LockKeyhole, ShieldCheck } from "lucide-react";
+import Image from "next/image";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Award,
+  BookOpen,
+  Infinity as Unlimited,
+  LockKeyhole,
+  ShieldCheck,
+} from "lucide-react";
 import Link from "next/link";
 import { CheckoutFlow } from "@/components/checkout/checkout-flow";
 import { PriceDisplay } from "@/components/marketing/price-display";
@@ -14,9 +23,15 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Schulungsplatz buchen",
   description:
-    "Buche deinen Zugang zur Online-Schulung sicher mit Stripe. Das Teilnehmerkonto wird erst nach bestätigter Zahlung erstellt.",
+    "Buche deine Online-Schulung in drei Schritten. Nach der Zahlung kannst du direkt loslegen.",
   robots: { index: false, follow: false },
 };
+
+const benefits = [
+  [BookOpen, "7 Videolektionen und 28 Übungen"],
+  [Award, "Zertifikat nach bestandenem Kurs"],
+  [Unlimited, COURSE_ACCESS_LABEL],
+] as const;
 
 export default async function CheckoutPage({
   searchParams,
@@ -25,6 +40,7 @@ export default async function CheckoutPage({
 }) {
   const product = await getPublicProduct();
   const consentVersion = optionalEnv("CHECKOUT_CONSENT_VERSION") ?? "";
+  const productName = product.name || COURSE.productName;
   const query = await searchParams;
   const paymentState = query.payment;
   const resumePayment =
@@ -32,67 +48,73 @@ export default async function CheckoutPage({
     (paymentState === "cancelled" || paymentState === "recovering");
   const paymentMessage =
     paymentState === "recovering" && resumePayment
-      ? "Das sichere Zahlungsformular wird neu geladen. Deine bisherigen Angaben und deine Checkout-Sitzung bleiben erhalten."
+      ? "Wir laden die Zahlung neu. Deine Angaben bleiben erhalten."
       : resumePayment
-        ? "Die externe Zahlung wurde abgebrochen. Du kannst dieselbe Zahlung erneut versuchen oder eine andere Zahlungsmethode auswählen."
+        ? "Die Zahlung wurde abgebrochen. Versuche es erneut oder wähle eine andere Zahlungsart."
         : paymentState === "cancelled"
-          ? "Der Checkout wurde beendet. Es wurde kein neues Teilnehmerkonto, keine Bestellung und kein Kurszugang angelegt."
+          ? "Du hast die Buchung abgebrochen. Du kannst hier neu beginnen."
           : paymentState === "expired"
-            ? "Die Zahlungssitzung ist abgelaufen. Es wurde kein neues Teilnehmerkonto, keine Bestellung und kein Kurszugang angelegt. Du kannst die Buchung neu beginnen."
+            ? "Die Zeit für die Zahlung ist abgelaufen. Bitte starte deine Buchung neu."
             : paymentState === "failed"
-              ? "Die Zahlung wurde nicht bestätigt. Es wurde kein neues Teilnehmerkonto, keine Bestellung und kein Kurszugang angelegt."
+              ? "Die Zahlung wurde nicht bestätigt. Dein Zugang ist noch nicht freigeschaltet."
               : null;
   return (
     <main className="min-h-dvh bg-ivory">
       <header className="border-b border-line bg-white">
-        <div className="mx-auto flex max-w-[1180px] items-center justify-between px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-[1136px] items-center justify-between gap-2 px-4 py-3 sm:px-8 sm:py-4">
           <Logo />
-          <div className="flex items-center gap-3 sm:gap-5">
-            <Link
-              href="/weiterbildung"
-              className="hidden text-sm font-bold text-navy sm:inline-flex"
-            >
-              Kursdetails
-            </Link>
-            <span className="hidden items-center gap-2 text-xs font-bold text-muted sm:flex">
-              <LockKeyhole className="size-4 text-success" aria-hidden="true" />
-              Sicherer Checkout
-            </span>
-          </div>
+          <span className="flex items-center gap-2 text-sm font-semibold text-navy">
+            <LockKeyhole className="size-4 text-success" aria-hidden="true" />
+            <span className="hidden sm:inline">Sichere Buchung</span>
+            <span className="text-xs sm:hidden">Sicher</span>
+          </span>
         </div>
       </header>
-      <div className="mx-auto grid min-w-0 max-w-[1180px] gap-10 px-5 py-9 sm:px-8 sm:py-14 lg:grid-cols-[minmax(0,1.15fr)_380px] lg:gap-14">
-        <section
-          className="min-w-0 rounded-3xl border border-line bg-white p-5 shadow-soft sm:p-9"
-          aria-labelledby="checkout-title"
+
+      <div className="group/booking mx-auto max-w-[1136px] px-4 pt-4 pb-8 sm:px-8 sm:py-8 lg:py-10">
+        <Link
+          href="/weiterbildung#buchen"
+          className="mb-4 hidden items-center gap-2 text-sm font-semibold text-muted hover:text-navy lg:inline-flex"
         >
-          <p className="text-xs font-extrabold tracking-[0.16em] text-gold uppercase">
-            Einmalzahlung · kein Abonnement
-          </p>
-          <h1
-            id="checkout-title"
-            className="mt-3 font-serif text-3xl font-semibold tracking-[-0.03em] text-navy sm:text-4xl"
+          <ArrowLeft className="size-4" aria-hidden="true" /> Zurück zum Kurs
+        </Link>
+        <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-9">
+          <section
+            aria-labelledby="checkout-title"
+            className="min-w-0 sm:rounded-3xl sm:border sm:border-line sm:bg-white sm:p-8 sm:shadow-soft lg:p-10"
           >
-            Deinen Schulungsplatz buchen
-          </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted">
-            Vor der Zahlung wird kein Teilnehmerkonto angelegt. Erst nach
-            bestätigter Zahlung erstellen wir deinen Zugang und führen dich ohne
-            zusätzliche Anmeldung direkt in deinen Lernbereich.
-          </p>
-          {paymentMessage ? (
-            <div
-              className="mt-5 flex gap-3 rounded-xl border border-gold/30 bg-gold/5 p-4 text-sm leading-6 text-navy"
-              role="status"
-            >
-              <AlertCircle
-                className="mt-0.5 size-5 shrink-0 text-gold"
-                aria-hidden="true"
+            <h1 id="checkout-title" className="sr-only">
+              Deinen Schulungsplatz buchen
+            </h1>
+            <div className="mb-3 flex items-center gap-3 rounded-2xl bg-navy p-3 text-white group-has-[[data-checkout-step='3']]/booking:hidden lg:hidden">
+              <Image
+                src="/brand/wimpern-detail.webp"
+                alt=""
+                width={64}
+                height={64}
+                className="size-12 shrink-0 rounded-xl object-cover sm:size-16"
               />
-              <p>{paymentMessage}</p>
+              <div className="min-w-0 flex-1">
+                <p className="text-[0.82rem] leading-tight font-bold text-balance text-white wrap-anywhere sm:text-base">
+                  {productName}
+                </p>
+                <p className="mt-1 text-xs text-white/85">
+                  <PriceDisplay product={product} inline /> · Kein Abo
+                </p>
+              </div>
             </div>
-          ) : null}
-          <div className="mt-8">
+            {paymentMessage && (
+              <div
+                className="mb-4 flex gap-3 rounded-xl border border-gold/30 bg-gold/5 p-4 text-sm leading-6 text-navy"
+                role="status"
+              >
+                <AlertCircle
+                  className="mt-0.5 size-5 shrink-0 text-gold"
+                  aria-hidden="true"
+                />
+                <p>{paymentMessage}</p>
+              </div>
+            )}
             {process.env.NODE_ENV === "development" && !product.available ? (
               <aside className="rounded-2xl bg-ivory p-6 text-sm leading-6 text-navy">
                 <h2 className="font-bold">Lokale Kursvorschau</h2>
@@ -115,62 +137,70 @@ export default async function CheckoutPage({
                 resumePayment={resumePayment}
               />
             )}
-          </div>
-        </section>
-        <aside className="min-w-0 lg:pt-6">
-          <div className="sticky top-6 rounded-3xl bg-navy p-7 text-white shadow-soft">
-            <p className="text-xs font-bold tracking-[0.15em] text-[#d9bd8f] uppercase">
-              Deine Online-Schulung
-            </p>
-            <h2 className="mt-3 font-serif text-2xl leading-tight font-semibold">
-              {product.name || COURSE.productName}
-            </h2>
-            <div className="mt-6 border-y border-white/10 py-5">
-              <PriceDisplay product={product} inverse />
-            </div>
-            <ul className="mt-7 space-y-4 text-sm text-white/75">
-              {[
-                "Sieben Videolektionen",
-                "28 interaktive Praxisaufgaben",
-                "Wissenstest nach jeder Lektion",
-                "Gespeicherter Lernfortschritt",
-                "Persönliches Abschlusszertifikat",
-                COURSE_ACCESS_LABEL,
-                "Bezahlte Rechnung im Portal",
-              ].map((item) => (
-                <li key={item} className="flex gap-3">
-                  <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#d9bd8f]/15 text-[#d9bd8f]">
-                    <Check className="size-3" aria-hidden="true" />
-                  </span>
-                  {item}
-                </li>
-              ))}
-            </ul>
-            <div className="mt-8 border-t border-white/10 pt-6">
-              <p className="flex items-center gap-2 text-sm font-bold">
-                <ShieldCheck
-                  className="size-5 text-[#d9bd8f]"
-                  aria-hidden="true"
+          </section>
+          <aside className="min-w-0 lg:sticky lg:top-6" aria-label="Dein Kurs">
+            <div className="overflow-hidden rounded-3xl bg-navy text-white shadow-soft">
+              <div className="relative hidden aspect-[2.24] lg:block">
+                <Image
+                  src="/brand/wimpern-detail.webp"
+                  alt=""
+                  fill
+                  sizes="405px"
+                  className="object-cover object-[center_55%]"
                 />
-                Geschützte Zahlungsabwicklung
-              </p>
-              <p className="mt-2 text-xs leading-5 text-white/55">
-                Stripe verarbeitet deine Zahlungsdaten direkt. Sie werden weder
-                durch unseren Server geleitet noch in unserer Datenbank
-                gespeichert.
-              </p>
+              </div>
+              <div className="p-5 sm:p-7 lg:p-8">
+                <p className="text-xs font-bold tracking-[0.14em] text-[#e6c799] uppercase">
+                  1:1-Technik · Für Anfänger
+                </p>
+                <h2 className="mt-2 font-serif text-[clamp(1.25rem,2.1vw,1.65rem)] leading-tight font-semibold tracking-tight text-balance wrap-anywhere">
+                  {productName}
+                </h2>
+                <ul className="mt-5 space-y-3 text-sm text-white/90">
+                  {benefits.map(([Icon, label]) => (
+                    <li key={label} className="flex items-center gap-3">
+                      <Icon
+                        className="size-[1.125rem] shrink-0 text-[#e6c799]"
+                        aria-hidden="true"
+                      />
+                      {label}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-6 hidden items-center justify-between gap-2 border-t border-white/20 pt-5 group-has-[[data-checkout-step='3']]/booking:hidden lg:flex">
+                  <PriceDisplay product={product} inverse />
+                  <p className="text-sm font-semibold text-[#e6c799]">
+                    Kein Abo
+                  </p>
+                </div>
+              </div>
             </div>
-          </div>
-          <p className="mt-5 text-center text-xs leading-5 text-muted">
+            <p className="mt-5 flex items-center justify-center gap-2 text-center text-xs font-semibold text-muted">
+              <ShieldCheck
+                className="size-[1.125rem] shrink-0 text-success"
+                aria-hidden="true"
+              />
+              Sichere Zahlung über Stripe
+            </p>
+          </aside>
+        </div>
+        <div className="mt-7 flex flex-wrap justify-center gap-x-5 gap-y-3 text-center text-sm text-muted">
+          <Link
+            href="/weiterbildung#buchen"
+            className="inline-flex items-center gap-1 font-bold text-navy lg:hidden"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" /> Zum Kurs
+          </Link>
+          <p>
             Fragen zur Buchung?{" "}
             <Link
               href="/kontakt"
               className="font-bold text-navy underline decoration-gold underline-offset-4"
             >
-              Support kontaktieren
+              Kontakt
             </Link>
           </p>
-        </aside>
+        </div>
       </div>
     </main>
   );

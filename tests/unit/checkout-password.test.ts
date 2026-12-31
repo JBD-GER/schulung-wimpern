@@ -45,7 +45,7 @@ describe("Passwort für neue Checkout-Konten", () => {
     ).toBe(false);
   });
 
-  it("nimmt einen cookie-gebundenen Checkout nur mit demselben Passwort wieder auf", async () => {
+  it("bestätigt für ältere Buchungen nur das ursprünglich gewählte Passwort", async () => {
     const hash = await hashCheckoutPassword("SicheresPasswort9!");
 
     await expect(

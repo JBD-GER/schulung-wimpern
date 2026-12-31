@@ -178,6 +178,19 @@ describe("bezahlter Checkout ohne rechtzeitigen Webhook", () => {
     });
   });
 
+  it("bietet bei neuen Konten nach der Freischaltung das Festlegen eines Passworts an", async () => {
+    state.intents.push({
+      ...provisionedIntent,
+      identity_mode: "new_account_password",
+    });
+    const response = await POST(request());
+    expect(await response.json()).toMatchObject({
+      status: "active",
+      redirectUrl: "/dashboard?willkommen=1",
+    });
+    expect(state.consumeBootstrap).toHaveBeenCalledOnce();
+  });
+
   it("uses the bound paid live order for a net conversion and ignores a duplicate without its own enrollment", async () => {
     const liveSession = "cs_live_discounted";
     const intent = {

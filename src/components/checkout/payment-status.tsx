@@ -83,6 +83,7 @@ export function PaymentStatus() {
     sessionId ? "pending" : "failed",
   );
   const [order, setOrder] = useState<OrderConfirmation | null>(null);
+  const [dashboardUrl, setDashboardUrl] = useState("/dashboard");
   const [duplicatePayment, setDuplicatePayment] = useState(false);
   const [message, setMessage] = useState(
     sessionId
@@ -114,7 +115,7 @@ export function PaymentStatus() {
       setStatus("delayed");
       trackEvent("checkout_confirmation_delayed");
       setMessage(
-        "Die Bestätigung dauert länger als erwartet. Bitte starte keine zweite Zahlung: Ein später eintreffender Stripe-Webhook aktiviert deinen Zugang weiterhin automatisch und du erhältst eine E-Mail. Prüfe dein Dashboard später erneut oder kontaktiere den Support.",
+        "Die Bestätigung dauert länger als erwartet. Bitte zahle nicht erneut. Wir schalten deinen Kurs nach der Bestätigung automatisch frei und informieren dich per E-Mail.",
       );
     };
     const scheduleNext = (check: () => Promise<void>) => {
@@ -178,6 +179,17 @@ export function PaymentStatus() {
           router.replace(data.redirectUrl);
           return;
         }
+        if (
+          response.status === 401 &&
+          data.error === "authentication_required"
+        ) {
+          stopPolling();
+          setStatus("recovery");
+          setMessage(
+            "Wir können deine Zahlung in diesem Browser nicht prüfen. Bitte zahle nicht erneut. Prüfe deine Bestätigung per E-Mail und melde dich mit der Adresse deiner Buchung an.",
+          );
+          return;
+        }
         if (response.ok && data.status === "active") {
           const confirmedOrder = readOrderConfirmation(data.order);
           if (!confirmedOrder) {
@@ -190,6 +202,12 @@ export function PaymentStatus() {
           }
           stopPolling();
           setOrder(confirmedOrder);
+          setDashboardUrl(
+            data.redirectUrl === "/dashboard?willkommen=1" &&
+              !data.duplicatePayment
+              ? "/dashboard?willkommen=1"
+              : "/dashboard",
+          );
           setDuplicatePayment(data.duplicatePayment === true);
           setStatus("active");
           trackEvent("checkout_payment_confirmed");
@@ -264,7 +282,7 @@ export function PaymentStatus() {
       if (disposed || redirected) return;
       redirected = true;
       clearTimeout(redirectTimer);
-      router.replace("/dashboard");
+      router.replace(dashboardUrl);
     };
     const trackConfirmedPurchase = () => {
       if (order.conversionValue === null || disposed || redirected) return;
@@ -290,7 +308,7 @@ export function PaymentStatus() {
       clearTimeout(redirectTimer);
       window.removeEventListener(CONSENT_UPDATED_EVENT, trackConfirmedPurchase);
     };
-  }, [duplicatePayment, order, router, status]);
+  }, [dashboardUrl, duplicatePayment, order, router, status]);
 
   return (
     <div className="text-center" aria-live="polite">
@@ -340,9 +358,8 @@ export function PaymentStatus() {
       )}
       {status === "pending" && (
         <p className="mt-3 text-sm text-muted">
-          Bitte schließe dieses Fenster noch nicht. Sobald der bestätigte
-          Stripe-Webhook eingetroffen ist, gelangst du automatisch in dein
-          Dashboard.
+          Lass dieses Fenster offen. Sobald die Zahlung bestätigt ist, öffnet
+          sich dein Kursbereich automatisch.
         </p>
       )}
       {status === "delayed" && (
@@ -367,7 +384,7 @@ export function PaymentStatus() {
             Sicher anmelden
           </Link>
           <Link
-            href="/passwort-vergessen"
+            href="/passwort-vergessen?reason=setup"
             className={buttonStyles({ variant: "secondary" })}
           >
             Passwort festlegen
@@ -423,13 +440,12 @@ export function PaymentStatus() {
               </div>
             </dl>
             <p className="mt-4 text-xs leading-5 text-muted">
-              Der Betrag stammt aus deiner serverseitig gespeicherten
-              Stripe-Bestellung. Deine Rechnung findest du nach der Verarbeitung
-              unter „Bestellungen &amp; Rechnungen“ im Profil.
+              Deine Rechnung findest du nach der Verarbeitung unter
+              „Bestellungen &amp; Rechnungen“ im Profil.
             </p>
           </div>
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
-            <Link href="/dashboard" className={buttonStyles()}>
+            <Link href={dashboardUrl} className={buttonStyles()}>
               Zum Dashboard
             </Link>
             <Link

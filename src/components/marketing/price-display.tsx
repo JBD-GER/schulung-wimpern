@@ -41,11 +41,19 @@ export function publicPrice(product: PublicProductView) {
 export function PriceDisplay({
   product,
   inverse = false,
+  inline = false,
 }: {
   product: PublicProductView;
   inverse?: boolean;
+  inline?: boolean;
 }) {
   const { price, tax } = publicPrice(product);
+  if (inline)
+    return (
+      <span>
+        Einmalig {price} {tax}
+      </span>
+    );
   return (
     <div>
       <div className="flex flex-wrap items-end gap-x-3 gap-y-1">

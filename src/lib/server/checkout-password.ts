@@ -14,9 +14,8 @@ export async function hashCheckoutPassword(password: string): Promise<string> {
 }
 
 /**
- * Verifies that a browser which still owns an unpaid checkout also knows the
- * password chosen for it. This lets the server resume the cookie-bound intent
- * without ever retaining or returning the plaintext password.
+ * Earlier clients chose a password before payment. Verify it when provided,
+ * including when the original checkout cookie is no longer available.
  */
 export async function verifyCheckoutPassword(
   password: string,

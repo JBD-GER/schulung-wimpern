@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -172,17 +179,7 @@ async function reachBillingStep(user: ReturnType<typeof userEvent.setup>) {
   await user.type(await screen.findByLabelText(/^Vorname/), "Erika");
   await user.type(screen.getByLabelText(/^Nachname/), "Mustermann");
   await user.type(screen.getByLabelText(/^E-Mail-Adresse/), "erika@example.de");
-  await user.type(
-    screen.getByLabelText(/^Passwort festlegen/),
-    "SicheresPasswort9!",
-  );
-  await user.type(
-    screen.getByLabelText(/^Passwort wiederholen/),
-    "SicheresPasswort9!",
-  );
-  await user.click(
-    screen.getByRole("button", { name: /Weiter zu den Rechnungsdaten/ }),
-  );
+  await user.click(screen.getByRole("button", { name: /Weiter zur Adresse/ }));
   await screen.findByRole("heading", { name: "Rechnungsdaten" });
 }
 
@@ -322,6 +319,51 @@ describe("Checkout-Zahlungsfluss", () => {
     vi.unstubAllGlobals();
   });
 
+  it("öffnet nach der Zahlungsmaske die vorausgefüllte Adresse ohne erneute Kontaktmessung", async () => {
+    const user = userEvent.setup();
+    mockReadySessionBackend();
+    renderFlow();
+    await reachPaymentStep(user);
+    for (const checkbox of screen.getAllByRole("checkbox")) {
+      await user.click(checkbox);
+    }
+    await user.click(
+      screen.getByRole("button", { name: /Sichere Zahlung öffnen/ }),
+    );
+    await screen.findByText("Stripe-Zahlungsformular");
+
+    const address = screen.getByRole("button", {
+      name: "Zurück zu Rechnungsdaten",
+    });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ message: "Die Zahlung wird geprüft." }, { status: 409 }),
+    );
+    await user.click(address);
+    expect(await screen.findByText("Die Zahlung wird geprüft.")).toBeVisible();
+    expect(screen.getByText("Stripe-Zahlungsformular")).toBeVisible();
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+    await user.click(address);
+    expect(await screen.findByLabelText(/^Straße und Hausnummer/)).toHaveValue(
+      "Musterweg 12",
+    );
+    expect(fetchMock.mock.calls.slice(-2).map(([url]) => url)).toEqual([
+      "/api/checkout/intent/cancel",
+      "/api/checkout/intent",
+    ]);
+    expect(
+      vi
+        .mocked(funnelStep)
+        .mock.calls.filter(([name]) => name === "swv_identity_complete"),
+    ).toHaveLength(1);
+    await user.click(
+      screen.getByRole("button", { name: /Zur sicheren Zahlung/ }),
+    );
+    for (const box of await screen.findAllByRole("checkbox")) {
+      expect(box).not.toBeChecked();
+    }
+    expect(stripeMocks.confirm).not.toHaveBeenCalled();
+  });
+
   it("misst die Firmenrechnung erst nach erfolgreicher Validierung", async () => {
     const user = userEvent.setup();
     renderFlow();
@@ -347,6 +389,55 @@ describe("Checkout-Zahlungsfluss", () => {
       ["swv_billing_complete"],
     ]);
     expect(googleAds.beginCheckout).not.toHaveBeenCalled();
+  });
+
+  it("zeigt eine abweichende Rechnungsadresse nur auf Wunsch und übergibt beide Firmenanschriften", async () => {
+    const user = userEvent.setup();
+    mockReadySessionBackend();
+    renderFlow();
+    await reachBillingStep(user);
+    await user.click(screen.getByRole("radio", { name: "Unternehmen" }));
+    await user.type(screen.getByLabelText(/^Firmenname/), "Musterfirma");
+    await user.type(screen.getByLabelText(/^Straße/), "Musterweg 12");
+    await user.type(screen.getByLabelText(/^Postleitzahl/), "31633");
+    await user.type(screen.getByLabelText(/^Ort/), "Leese");
+    const toggle = screen.getByRole("checkbox", {
+      name: /Rechnungsadresse weicht/,
+    });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(toggle).toBeChecked();
+    const invoice = within(
+      await screen.findByRole("group", {
+        name: "Abweichende Rechnungsadresse",
+      }),
+    );
+    await user.type(invoice.getByLabelText(/^Straße/), "Allee 12");
+    await user.type(invoice.getByLabelText(/^Postleitzahl/), "01067");
+    await user.type(invoice.getByLabelText(/^Ort/), "Dresden");
+    await user.click(
+      screen.getByRole("button", { name: /Zur sicheren Zahlung/ }),
+    );
+    await screen.findByRole("heading", { name: "Sicher bezahlen" });
+    for (const checkbox of screen.getAllByRole("checkbox"))
+      await user.click(checkbox);
+    await user.click(
+      screen.getByRole("button", { name: /Sichere Zahlung öffnen/ }),
+    );
+    await screen.findByText("Stripe-Zahlungsformular");
+    const request = fetchMock.mock.calls.find(
+      ([url]) => url === "/api/checkout/intent/session",
+    );
+    expect(JSON.parse(request?.[1].body)).toMatchObject({
+      billingType: "business",
+      street: "Musterweg 12",
+      companyCountry: "DE",
+      differentBillingAddress: true,
+      billingStreet: "Allee 12",
+      billingPostalCode: "01067",
+      billingCity: "Dresden",
+      billingCountry: "DE",
+    });
   });
 
   it("behält Rechnungsdaten beim Zurückgehen aus dem Zahlungsschritt", async () => {
@@ -1063,7 +1154,7 @@ describe("Checkout-Zahlungsfluss", () => {
     expect(confirmButton).toBeEnabled();
 
     const cancelButton = screen.getByRole("button", {
-      name: "Checkout abbrechen",
+      name: "Buchung abbrechen",
     });
     act(() => {
       cancelButton.click();
@@ -1093,60 +1184,69 @@ describe("Checkout-Zahlungsfluss", () => {
     expect(window.location.search).toBe("?payment=cancelled");
   });
 
-  it("führt bei einer verwaisten offenen Session kontrolliert zur Identitätsprüfung zurück", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockImplementation(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        if (url === "/api/checkout/intent/status") {
-          return Response.json(
-            { error: "checkout_intent_required" },
-            { status: 401 },
-          );
-        }
-        if (url === "/api/auth/session") {
-          return Response.json({ authenticated: false });
-        }
-        if (url === "/api/checkout/intent" && init?.method === "POST") {
-          return Response.json({ ok: true }, { status: 201 });
-        }
-        if (url === "/api/checkout/intent/session" && init?.method === "POST") {
-          return Response.json(
-            {
-              error: "checkout_session_already_open",
-              message:
-                "Ein früherer Zahlungsbereich muss wiederhergestellt werden.",
-            },
-            { status: 409 },
-          );
-        }
-        if (url === "/api/checkout/intent/cancel" && init?.method === "POST") {
-          return Response.json({ ok: true });
-        }
-        throw new Error(`Unexpected checkout request: ${url}`);
-      },
-    );
+  it.each(["checkout_session_already_open", "checkout_session_immutable"])(
+    "führt bei %s kontrolliert zur Identitätsprüfung zurück",
+    async (error) => {
+      const user = userEvent.setup();
+      fetchMock.mockImplementation(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url === "/api/checkout/intent/status") {
+            return Response.json(
+              { error: "checkout_intent_required" },
+              { status: 401 },
+            );
+          }
+          if (url === "/api/auth/session") {
+            return Response.json({ authenticated: false });
+          }
+          if (url === "/api/checkout/intent" && init?.method === "POST") {
+            return Response.json({ ok: true }, { status: 201 });
+          }
+          if (
+            url === "/api/checkout/intent/session" &&
+            init?.method === "POST"
+          ) {
+            return Response.json(
+              {
+                error,
+                message:
+                  "Ein früherer Zahlungsbereich muss wiederhergestellt werden.",
+              },
+              { status: 409 },
+            );
+          }
+          if (
+            url === "/api/checkout/intent/cancel" &&
+            init?.method === "POST"
+          ) {
+            return Response.json({ ok: true });
+          }
+          throw new Error(`Unexpected checkout request: ${url}`);
+        },
+      );
 
-    renderFlow();
-    await reachPaymentStep(user);
-    for (const checkbox of screen.getAllByRole("checkbox")) {
-      await user.click(checkbox);
-    }
-    await user.click(
-      screen.getByRole("button", { name: /Sichere Zahlung öffnen/ }),
-    );
+      renderFlow();
+      await reachPaymentStep(user);
+      for (const checkbox of screen.getAllByRole("checkbox")) {
+        await user.click(checkbox);
+      }
+      await user.click(
+        screen.getByRole("button", { name: /Sichere Zahlung öffnen/ }),
+      );
 
-    const recover = await screen.findByRole("button", {
-      name: "Früheren Checkout wiederherstellen",
-    });
-    await user.click(recover);
+      const recover = await screen.findByRole("button", {
+        name: "Buchung neu beginnen",
+      });
+      await user.click(recover);
 
-    expect(await screen.findByLabelText(/^Vorname/)).toBeVisible();
-    expect(
-      fetchMock.mock.calls.filter(
-        ([url, init]) =>
-          url === "/api/checkout/intent/cancel" && init?.method === "POST",
-      ),
-    ).toHaveLength(1);
-  });
+      expect(await screen.findByLabelText(/^Vorname/)).toBeVisible();
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) =>
+            url === "/api/checkout/intent/cancel" && init?.method === "POST",
+        ),
+      ).toHaveLength(1);
+    },
+  );
 });

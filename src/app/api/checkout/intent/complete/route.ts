@@ -140,7 +140,7 @@ export async function POST(request: Request) {
       }
       throw new HttpError(
         401,
-        "Die einmalige automatische Anmeldung ist abgelaufen. Dein bezahlter Zugang bleibt erhalten; nutze bitte den sicheren Login oder „Passwort vergessen“.",
+        "Die einmalige automatische Anmeldung ist abgelaufen. Dein bezahlter Zugang bleibt erhalten; melde dich an oder lege per E-Mail ein Passwort fest.",
         "checkout_bootstrap_expired",
       );
     }
@@ -156,7 +156,7 @@ export async function POST(request: Request) {
       if (intent.bootstrap_consumed_at) {
         throw new HttpError(
           401,
-          "Die automatische Anmeldung wurde bereits verwendet. Nutze bitte den sicheren Login oder „Passwort vergessen“.",
+          "Die automatische Anmeldung wurde bereits verwendet. Melde dich an oder lege per E-Mail ein Passwort fest.",
           "checkout_bootstrap_consumed",
         );
       }
@@ -265,6 +265,7 @@ export async function POST(request: Request) {
     const response = await checkoutOrderStatus({
       userId: currentUser.id,
       orderId: intent.provisioned_order_id,
+      welcome: intent.identity_mode === "new_account_password",
       sessionId: input.sessionId,
     });
     await clearCheckoutIntentCookie();

@@ -157,59 +157,67 @@ describe("Zahlungserfolg", () => {
     expect(googleAds.purchase).not.toHaveBeenCalled();
   });
 
-  it("zeigt vor der Dashboard-Navigation die servergebundene Bestellbestätigung", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            status: "active",
-            redirectUrl: "/dashboard",
-            order: {
-              transactionId: "50000000-0000-4000-8000-000000000001",
-              productName: "Online-Schulung Wimpernverlängerung",
-              amountTotal: 34900,
-              conversionValueCents: 29329,
-              currency: "eur",
-              taxAmount: 5571,
-            },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
+  it.each([
+    ["/dashboard?willkommen=1", "/dashboard?willkommen=1"],
+    ["/dashboard", "/dashboard"],
+    ["https://example.test/extern", "/dashboard"],
+  ])(
+    "zeigt die Bestätigung und beschränkt die Weiterleitung für %s auf das Dashboard",
+    async (redirectUrl, expected) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              status: "active",
+              redirectUrl,
+              order: {
+                transactionId: "50000000-0000-4000-8000-000000000001",
+                productName: "Online-Schulung Wimpernverlängerung",
+                amountTotal: 34900,
+                conversionValueCents: 29329,
+                currency: "eur",
+                taxAmount: 5571,
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
         ),
-      ),
-    );
+      );
 
-    render(<PaymentStatus />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-      await Promise.resolve();
-    });
+      render(<PaymentStatus />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+        await Promise.resolve();
+      });
 
-    expect(screen.getByLabelText("Bestellbestätigung")).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Bestellung abgeschlossen" }),
-    ).toBeVisible();
-    expect(
-      screen.getByText(/automatisch zum Dashboard weitergeleitet/i),
-    ).toBeVisible();
-    expect(
-      screen.getByText("Online-Schulung Wimpernverlängerung"),
-    ).toBeVisible();
-    expect(screen.getByText(/349,00/)).toBeVisible();
-    expect(googleAds.purchase).toHaveBeenCalledWith(
-      expect.objectContaining({
-        transactionId: "50000000-0000-4000-8000-000000000001",
-        value: 293.29,
-        currency: "EUR",
-        eventCallback: expect.any(Function),
-      }),
-    );
-    expect(navigation.replace).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Bestellbestätigung")).toBeVisible();
+      expect(
+        screen.getByRole("heading", { name: "Bestellung abgeschlossen" }),
+      ).toBeVisible();
+      expect(
+        screen.getByText(/automatisch zum Dashboard weitergeleitet/i),
+      ).toBeVisible();
+      expect(
+        screen.getByText("Online-Schulung Wimpernverlängerung"),
+      ).toBeVisible();
+      expect(screen.getByText(/349,00/)).toBeVisible();
+      expect(googleAds.purchase).toHaveBeenCalledWith(
+        expect.objectContaining({
+          transactionId: "50000000-0000-4000-8000-000000000001",
+          value: 293.29,
+          currency: "EUR",
+          eventCallback: expect.any(Function),
+        }),
+      );
+      expect(navigation.replace).not.toHaveBeenCalled();
 
-    const eventCallback = googleAds.purchase.mock.calls[0]?.[0]?.eventCallback;
-    await act(async () => eventCallback());
-    expect(navigation.replace).toHaveBeenCalledWith("/dashboard");
-  });
+      const eventCallback =
+        googleAds.purchase.mock.calls[0]?.[0]?.eventCallback;
+      await act(async () => eventCallback());
+      expect(navigation.replace).toHaveBeenCalledWith(expected);
+    },
+  );
 
   it("zeigt eine bestätigte Doppelzahlung ohne automatische Weiterleitung", async () => {
     vi.stubGlobal(
@@ -350,6 +358,28 @@ describe("Zahlungserfolg", () => {
       currency: "EUR",
       eventCallback: expect.any(Function),
     });
+  });
+
+  it("bietet bei fehlendem Cookie und fehlender Anmeldung sofort Hilfe ohne Kaufmeldung an", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ error: "checkout_intent_required" }, { status: 401 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ error: "authentication_required" }, { status: 401 }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    render(<PaymentStatus />);
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(screen.getByText(/Bitte zahle nicht erneut/)).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Passwort festlegen" }),
+    ).toHaveAttribute("href", "/passwort-vergessen?reason=setup");
+    expect(screen.getByRole("link", { name: "Sicher anmelden" })).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(googleAds.purchase).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 
   it("verwendet auch nach einem externen Rücksprung ausschließlich die bestätigten Bestelldaten", async () => {

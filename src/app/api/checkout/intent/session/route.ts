@@ -334,7 +334,7 @@ async function reconcileExpiredSiblingPayment(
   }
   throw new HttpError(
     409,
-    "Es wurde ein früherer Zahlungsbereich gefunden. Gehe zurück zu den Teilnehmerdaten und bestätige dort dieselben Daten und dein Passwort; anschließend wird dieser sicher wiederhergestellt.",
+    "Eine Zahlung ist noch offen. Öffne deine Buchung im ursprünglichen Browser. Falls das nicht geht, kontaktiere uns bitte, bevor du erneut buchst.",
     "checkout_session_already_open",
   );
 }

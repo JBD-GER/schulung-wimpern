@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { getCurrentUser } from "@/lib/server/auth";
 import { requireStripeProduct } from "@/lib/server/catalog";
 import {
@@ -24,6 +26,25 @@ import {
 import { enforceRateLimit, requestSubject } from "@/lib/server/rate-limit";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { checkoutIdentitySchema } from "@/lib/validation/checkout";
+
+function resumedCheckout(intent: CheckoutIntentRow) {
+  return Response.json(
+    {
+      ok: true,
+      ready: true,
+      resumed: true,
+      status: intent.status,
+      accountMode:
+        intent.identity_mode === "existing_authenticated" ? "existing" : "new",
+      identity: {
+        firstName: intent.first_name,
+        lastName: intent.last_name,
+        email: intent.email,
+      },
+    },
+    { headers: noStoreHeaders() },
+  );
+}
 
 export async function POST(request: Request) {
   try {
@@ -71,24 +92,41 @@ export async function POST(request: Request) {
     }
 
     const admin = getSupabaseAdmin();
-    const identityMatches = async (candidate: CheckoutIntentRow) =>
-      candidate.email === input.email &&
-      candidate.first_name === input.firstName &&
-      candidate.last_name === input.lastName &&
-      candidate.course_id === courseResult.data.id &&
-      candidate.course_version === courseResult.data.version &&
-      candidate.stripe_price_id === product.priceId &&
-      (user
-        ? candidate.identity_mode === "existing_authenticated" &&
+    const existingBinding = await readCheckoutIntentCookie();
+    const isBoundToBrowser = (candidate: CheckoutIntentRow) =>
+      existingBinding !== null &&
+      existingBinding.intentId === candidate.id &&
+      existingBinding.tokenHash === candidate.browser_token_hash;
+    const identityMatches = async (candidate: CheckoutIntentRow) => {
+      if (
+        candidate.email !== input.email ||
+        candidate.first_name !== input.firstName ||
+        candidate.last_name !== input.lastName ||
+        candidate.course_id !== courseResult.data.id ||
+        candidate.course_version !== courseResult.data.version ||
+        candidate.stripe_price_id !== product.priceId
+      )
+        return false;
+      if (user) {
+        return (
+          candidate.identity_mode === "existing_authenticated" &&
           candidate.auth_user_id === user.id
-        : candidate.identity_mode === "new_account_password" &&
-          candidate.auth_user_id === null &&
-          Boolean(input.password) &&
-          Boolean(candidate.signup_password_hash) &&
-          (await verifyCheckoutPassword(
-            input.password!,
-            candidate.signup_password_hash!,
-          )));
+        );
+      }
+      if (
+        candidate.identity_mode !== "new_account_password" ||
+        candidate.auth_user_id !== null ||
+        !candidate.signup_password_hash
+      )
+        return false;
+      // Only a browser already bound to this exact intent can resume without
+      // a password. Older clients may still prove ownership after cookie loss.
+      if (input.password === undefined) return isBoundToBrowser(candidate);
+      return verifyCheckoutPassword(
+        input.password,
+        candidate.signup_password_hash,
+      );
+    };
 
     // A previous response or cookie update can be lost after Stripe was
     // already opened. Recover that exact identity instead of inserting a new
@@ -133,6 +171,12 @@ export async function POST(request: Request) {
               "checkout_in_progress",
             );
           }
+          if (isBoundToBrowser(activeSibling)) {
+            await refreshCheckoutIntentCookie(
+              new Date(activeSibling.expires_at),
+            );
+            return resumedCheckout(activeSibling);
+          }
           const recoveryToken = createCheckoutIntentToken();
           const { data: recovered, error: recoveryError } = await admin
             .from("checkout_intents")
@@ -163,21 +207,7 @@ export async function POST(request: Request) {
             recoveryToken,
             new Date(activeSibling.expires_at),
           );
-          return Response.json(
-            {
-              ok: true,
-              ready: true,
-              resumed: true,
-              status: activeSibling.status,
-              accountMode: user ? "existing" : "new",
-              identity: {
-                firstName: activeSibling.first_name,
-                lastName: activeSibling.last_name,
-                email: activeSibling.email,
-              },
-            },
-            { headers: noStoreHeaders() },
-          );
+          return resumedCheckout(activeSibling);
         }
         const matchingPaymentPending =
           siblingIdentityMatches &&
@@ -186,7 +216,7 @@ export async function POST(request: Request) {
           409,
           matchingPaymentPending
             ? "Für diese Buchung wird bereits eine Zahlung bestätigt. Bitte öffne keine zweite Buchung."
-            : "Für diese E-Mail-Adresse ist bereits ein anderer Checkout aktiv. Verwende exakt dieselben Teilnehmerdaten und Zugangsdaten oder beende zuerst den vorherigen Checkout.",
+            : "Für diese E-Mail-Adresse läuft bereits eine Buchung. Bitte setze sie im ursprünglichen Browser fort oder brich sie dort ab. Falls das nicht möglich ist, wende dich an den Support.",
           matchingPaymentPending
             ? "checkout_payment_pending"
             : "checkout_active_conflict",
@@ -194,7 +224,6 @@ export async function POST(request: Request) {
       }
     }
 
-    const existingBinding = await readCheckoutIntentCookie();
     if (existingBinding) {
       const { data: existingRow, error: existingIntentError } = await admin
         .from("checkout_intents")
@@ -223,21 +252,7 @@ export async function POST(request: Request) {
             )
           ) {
             await refreshCheckoutIntentCookie(new Date(existing.expires_at));
-            return Response.json(
-              {
-                ok: true,
-                ready: true,
-                resumed: true,
-                status: existing.status,
-                accountMode: user ? "existing" : "new",
-                identity: {
-                  firstName: existing.first_name,
-                  lastName: existing.last_name,
-                  email: existing.email,
-                },
-              },
-              { headers: noStoreHeaders() },
-            );
+            return resumedCheckout(existing);
           }
           const matchingPaymentPending =
             existingIdentityMatches &&
@@ -250,7 +265,7 @@ export async function POST(request: Request) {
               ? "Die Zahlung dieses Checkouts wird bereits bestätigt. Bitte öffne keine zweite Buchung."
               : matchingCompleted
                 ? "Dieser Checkout wurde bereits erfolgreich abgeschlossen."
-                : "In diesem Browser ist bereits ein anderer Checkout geöffnet. Bitte brich ihn zuerst ab, bevor du neue Teilnehmerdaten verwendest.",
+                : "In diesem Browser läuft bereits eine andere Buchung. Bitte brich sie zuerst ab, bevor du neue Teilnehmerdaten eingibst.",
             matchingPaymentPending
               ? "checkout_payment_pending"
               : matchingCompleted
@@ -264,7 +279,7 @@ export async function POST(request: Request) {
     if (!user && existingUserId) {
       throw new HttpError(
         409,
-        "Für diese E-Mail-Adresse besteht bereits ein Konto. Bitte melde dich mit deinem Passwort an.",
+        "Für diese E-Mail-Adresse besteht bereits ein Konto. Melde dich an oder lege per E-Mail ein Passwort fest.",
         "checkout_login_required",
       );
     }
@@ -280,13 +295,6 @@ export async function POST(request: Request) {
         409,
         "Das angemeldete Konto ist noch nicht vollständig aktiviert.",
         "checkout_account_unconfirmed",
-      );
-    }
-    if (!user && !input.password) {
-      throw new HttpError(
-        400,
-        "Bitte lege ein Passwort für dein neues Teilnehmerkonto fest.",
-        "checkout_password_required",
       );
     }
     if (user) {
@@ -314,10 +322,13 @@ export async function POST(request: Request) {
 
     const browserToken = createCheckoutIntentToken();
     const now = Date.now();
-    const signupPasswordHash =
-      !user && input.password
-        ? await hashCheckoutPassword(input.password)
-        : null;
+    // Keep the existing post-payment account binding. Guests set their own
+    // password later. This independent random secret only ever enters bcrypt.
+    const signupPasswordHash = user
+      ? null
+      : await hashCheckoutPassword(
+          input.password ?? randomBytes(32).toString("base64url"),
+        );
     const { data: intent, error: intentError } = await admin
       .from("checkout_intents")
       .insert({

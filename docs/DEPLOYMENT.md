@@ -46,6 +46,20 @@ Der Beispielwert `sha256_REPLACE_WITH_APPROVED_TEXT_HASH` darf deshalb niemals
 in Staging oder Produktion stehen bleiben und ein alter Hash darf nach einer
 Textänderung nicht weiterverwendet werden.
 
+### Buchungsfreigabe vom 31.12.2026
+
+Nach der getesteten Vorschau hat der Betreiber die Veröffentlichung der
+vereinfachten Buchung einschließlich des erläuterten Datenschutzhinweises
+in Abschnitt 4 freigegeben. Neue Teilnehmer können nach der Zahlung ein
+eigenes Passwort per E-Mail-Link festlegen. Die Cookie-Auswahl bleibt
+unverändert. Für diese Fassung gelten folgende Werte.
+
+```text
+CHECKOUT_CONSENT_VERSION=checkout-2026-12-31
+NEXT_PUBLIC_COOKIE_CONSENT_VERSION=cookies-2026-12-22
+CHECKOUT_LEGAL_TEXT_HASH=sha256-84e02630c7241583f05cf4902b7616f5c9af2a4564226bc9c0072f2179a3a0fa
+```
+
 ## 3. Supabase
 
 - Projektregion und Vertragsunterlagen datenschutzrechtlich prüfen.

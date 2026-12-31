@@ -155,9 +155,7 @@ describe("Teilnehmerkonto im Checkout", () => {
   it("misst eine bestehende Nutzerin erst bei akzeptierter Buchung nach Login", async () => {
     const user = userEvent.setup();
     renderCheckout();
-    await user.click(
-      await screen.findByRole("tab", { name: "Ich habe ein Konto" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Anmelden" }));
     const login = screen.getByRole("button", { name: /Sicher anmelden/ });
     await user.click(login);
     expect(funnelStep).not.toHaveBeenCalled();
@@ -189,7 +187,7 @@ describe("Teilnehmerkonto im Checkout", () => {
     expect(funnelStep).toHaveBeenCalledExactlyOnceWith("swv_identity_complete");
   });
 
-  it("fragt das Passwort zweimal ab und wechselt ohne E-Mail-Link zu den Rechnungsdaten", async () => {
+  it("fragt bei Neukunden nur nach Name und E-Mail und wechselt direkt zur Rechnung", async () => {
     const user = userEvent.setup();
     renderCheckout();
 
@@ -203,16 +201,8 @@ describe("Teilnehmerkonto im Checkout", () => {
       screen.getByLabelText(/^E-Mail-Adresse/),
       "erika@example.de",
     );
-    await user.type(
-      screen.getByLabelText(/^Passwort festlegen/),
-      "SicheresPasswort9!",
-    );
-    await user.type(
-      screen.getByLabelText(/^Passwort wiederholen/),
-      "SicheresPasswort9!",
-    );
     await user.click(
-      screen.getByRole("button", { name: /Weiter zu den Rechnungsdaten/ }),
+      screen.getByRole("button", { name: /Weiter zur Adresse/ }),
     );
 
     await screen.findByRole("heading", { name: "Rechnungsdaten" });
@@ -228,9 +218,10 @@ describe("Teilnehmerkonto im Checkout", () => {
     );
     expect(intentCall).toBeDefined();
     const body = JSON.parse(String(intentCall?.[1]?.body));
-    expect(body).toMatchObject({
+    expect(body).toEqual({
+      firstName: "Erika",
+      lastName: "Mustermann",
       email: "erika@example.de",
-      password: "SicheresPasswort9!",
     });
     expect(body).not.toHaveProperty("passwordConfirmation");
     await waitFor(() =>
@@ -282,7 +273,7 @@ describe("Teilnehmerkonto im Checkout", () => {
     );
 
     expect(await screen.findByLabelText(/^Vorname/)).toBeVisible();
-    expect(screen.getByLabelText(/^Passwort festlegen/)).toBeVisible();
+    expect(screen.queryByLabelText(/^Passwort/)).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/logout", {
       method: "POST",
     });
@@ -343,7 +334,60 @@ describe("Teilnehmerkonto im Checkout", () => {
     });
   });
 
-  it("lässt abgeschlossene Schritte anklicken und startet Teilnehmerdaten sicher neu", async () => {
+  it("behält die E-Mail beim Wechsel zur Anmeldung bei einem bestehenden Konto", async () => {
+    const user = userEvent.setup();
+    renderCheckout();
+    await user.type(
+      await screen.findByLabelText(/^Vorname/),
+      identity.firstName,
+    );
+    await user.type(screen.getByLabelText(/^Nachname/), identity.lastName);
+    await user.type(screen.getByLabelText(/^E-Mail-Adresse/), identity.email);
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        {
+          error: "checkout_login_required",
+          message: "Bitte melde dich an.",
+        },
+        { status: 409 },
+      ),
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Weiter zur Adresse/ }),
+    );
+    expect(await screen.findByLabelText(/^Passwort/)).toBeVisible();
+    expect(screen.getByLabelText(/^E-Mail-Adresse/)).toHaveValue(
+      identity.email,
+    );
+    expect(funnelStep).not.toHaveBeenCalled();
+  });
+
+  it("erlaubt einen anderen Rechnungsnamen und erklärt eine ungültige Postleitzahl", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(Response.json({ ready: true, identity }));
+    renderCheckout();
+    await user.click(
+      await screen.findByRole("button", { name: "Rechnungsnamen ändern" }),
+    );
+    const name = screen.getByLabelText(/^Vorname/);
+    expect(name).toBeVisible();
+    expect(name).toHaveValue(identity.firstName);
+    await user.clear(name);
+    await user.type(name, "Laura");
+    await user.type(screen.getByLabelText(/^Straße/), "Testweg 4");
+    await user.type(screen.getByLabelText(/^Postleitzahl/), "1234");
+    await user.type(screen.getByLabelText(/^Ort/), "Berlin");
+    await user.click(
+      screen.getByRole("button", { name: /Zur sicheren Zahlung/ }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "fünfstellige Postleitzahl",
+    );
+    expect(name).toHaveValue("Laura");
+    expect(funnelStep).not.toHaveBeenCalled();
+  });
+
+  it("behält beim Korrigieren einer Buchung die Adresse nur für dieselbe E-Mail", async () => {
     const user = userEvent.setup();
     renderCheckout();
 
@@ -353,27 +397,40 @@ describe("Teilnehmerkonto im Checkout", () => {
       screen.getByLabelText(/^E-Mail-Adresse/),
       "erika@example.de",
     );
-    await user.type(
-      screen.getByLabelText(/^Passwort festlegen/),
-      "SicheresPasswort9!",
-    );
-    await user.type(
-      screen.getByLabelText(/^Passwort wiederholen/),
-      "SicheresPasswort9!",
-    );
     await user.click(
-      screen.getByRole("button", { name: /Weiter zu den Rechnungsdaten/ }),
+      screen.getByRole("button", { name: /Weiter zur Adresse/ }),
     );
 
+    await user.type(await screen.findByLabelText(/^Straße/), "Testweg 4");
     await user.click(
       await screen.findByRole("button", {
         name: "Zurück zu Teilnehmerdaten",
       }),
     );
 
-    expect(await screen.findByLabelText(/^Vorname/)).toHaveValue("");
+    expect(await screen.findByLabelText(/^Vorname/)).toHaveValue("Erika");
+    expect(screen.getByLabelText(/^E-Mail-Adresse/)).toHaveValue(
+      "erika@example.de",
+    );
     expect(fetchMock).toHaveBeenCalledWith("/api/checkout/intent/cancel", {
       method: "POST",
     });
+    await user.clear(screen.getByLabelText(/^Vorname/));
+    await user.type(screen.getByLabelText(/^Vorname/), "Erika Maria");
+    await user.click(
+      screen.getByRole("button", { name: /Weiter zur Adresse/ }),
+    );
+    expect(await screen.findByLabelText(/^Straße/)).toHaveValue("Testweg 4");
+    expect(screen.getByText("Erika Maria Mustermann")).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Zurück zu Teilnehmerdaten" }),
+    );
+    const email = await screen.findByLabelText(/^E-Mail-Adresse/);
+    await user.clear(email);
+    await user.type(email, "andere@example.test");
+    await user.click(
+      screen.getByRole("button", { name: /Weiter zur Adresse/ }),
+    );
+    expect(await screen.findByLabelText(/^Straße/)).toHaveValue("");
   });
 });

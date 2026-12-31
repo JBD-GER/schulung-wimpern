@@ -105,10 +105,11 @@ export default function PrivacyPage() {
         <p>
           Im Checkout verarbeiten wir Vor- und Nachname, E-Mail-Adresse,
           Rechnungs- und Bestelldaten, den gewählten Preis, die dokumentierten
-          rechtlichen Bestätigungen sowie für eine neue Buchung einen
-          Einweg-Hash des gewählten Passworts. Das Klartextpasswort wird nur
-          kurzfristig zur Bildung dieses bcrypt-Hashs verarbeitet und nicht
-          gespeichert. Vor einer bestätigten Zahlung werden diese Angaben
+          rechtlichen Bestätigungen sowie bei einer neuen Buchung den
+          Einweg-Hash eines zufällig erzeugten Startpassworts. Wir speichern
+          nur den bcrypt-Hash. Dein persönliches Passwort kannst du nach der
+          Zahlung über einen Link per E-Mail festlegen.
+          Vor einer bestätigten Zahlung werden diese Angaben
           ausschließlich als befristeter Checkout-Vorgang geführt. Für einen
           abgebrochenen, fehlgeschlagenen oder abgelaufenen Checkout wird kein
           Teilnehmerkonto, keine bezahlte Bestellung und keine Kurseinschreibung

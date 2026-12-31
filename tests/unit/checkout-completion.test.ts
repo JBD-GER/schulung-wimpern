@@ -252,6 +252,7 @@ describe("vollständiger Checkout-Vertrag", () => {
     expect(sessionRoute).toContain("tax_id: taxId");
     expect(checkoutUi).toContain("shouldUnregister: true");
     expect(checkoutUi).toContain('.default("DE")');
-    expect(checkoutUi).toContain("differentBillingAddressRegistration");
+    // The checkbox needs the entire registration, including the input ref.
+    expect(checkoutUi).toContain('...form.register("differentBillingAddress")');
   });
 });

@@ -12,10 +12,12 @@ export async function checkoutOrderStatus({
   userId,
   sessionId,
   orderId,
+  welcome = false,
 }: {
   userId: string;
   sessionId: string;
   orderId?: string;
+  welcome?: boolean;
 }): Promise<Response> {
   const admin = getSupabaseAdmin();
   const query = admin
@@ -114,11 +116,14 @@ export async function checkoutOrderStatus({
     return Response.json(
       {
         status: "active",
-        redirectUrl: "/dashboard",
+        redirectUrl:
+          welcome && !duplicatePayment
+            ? "/dashboard?willkommen=1"
+            : "/dashboard",
         duplicatePayment,
         message: duplicatePayment
           ? "Diese Zahlung ist bestätigt und dein Schulungszugang ist bereits aktiv. Wir haben eine mögliche Doppelzahlung erkannt. Bitte prüfe deine Bestellungen und kontaktiere den Support. Starte keine weitere Zahlung."
-          : "Deine Zahlung ist bestätigt und dein Schulungsplatz ist freigeschaltet. Prüfe hier noch einmal deine Bestelldaten.",
+          : "Deine Zahlung ist bestätigt. Du kannst jetzt mit dem Kurs starten.",
         order: {
           transactionId: order.id,
           productName:

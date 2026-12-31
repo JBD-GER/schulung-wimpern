@@ -115,7 +115,7 @@ describe("Payment-first-Checkout", () => {
     expect(checkout).toContain(
       "promotionCode: requestedPromotionCode?.trim() || undefined",
     );
-    expect(checkout).toContain('key={session.sessionId}');
+    expect(checkout).toContain("key={session.sessionId}");
     expect(session).toContain("superseded_by_checkout_session_id");
     expect(session).toContain("promotion_session_supersede_failed");
     expect(checkout).toContain(
@@ -202,9 +202,9 @@ describe("Payment-first-Checkout", () => {
     expect(checkout).toContain("session.expiresAt * 1000");
     expect(checkout).not.toContain("ExpressCheckoutElement");
     expect(checkout).not.toContain("PasswordStrength");
-    expect(checkout).toContain('register("passwordConfirmation")');
+    expect(checkout).not.toContain('register("passwordConfirmation")');
     expect(checkout).toContain('register("password")');
-    expect(checkout).toContain("Weiter zu den Rechnungsdaten");
+    expect(checkout).toContain("Weiter zur Adresse");
     expect(checkout).not.toContain("Bestätige deine E-Mail-Adresse");
     expect(checkout).not.toContain("email: identity.email");
     expect(checkout).toContain("response.status === 401");

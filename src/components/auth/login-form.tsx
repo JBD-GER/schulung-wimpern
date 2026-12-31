@@ -99,7 +99,7 @@ export function LoginForm() {
           href="/passwort-vergessen"
           className="text-sm font-bold text-navy underline decoration-gold/60 underline-offset-4 hover:decoration-gold"
         >
-          Passwort vergessen?
+          Passwort vergessen oder noch keins?
         </Link>
       </div>
       {message && (

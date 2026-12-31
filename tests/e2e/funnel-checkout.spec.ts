@@ -163,12 +163,11 @@ async function openForm(page: Page, company = false) {
   if (company) {
     await click(/Mit diesem Konto fortfahren/);
   } else {
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
     await page.getByLabel(/^Vorname/).fill("Test");
     await page.getByLabel(/^Nachname/).fill("Besuch");
     await page.getByLabel(/^E-Mail-Adresse/).fill("test@example.test");
-    await page.getByLabel(/^Passwort festlegen/).fill("Testpasswort9!");
-    await page.getByLabel(/^Passwort wiederholen/).fill("Testpasswort9!");
-    await click(/Weiter zu den Rechnungsdaten/);
+    await click(/Weiter zur Adresse/);
   }
   if (company) {
     await page.getByRole("radio", { name: "Unternehmen" }).check();
